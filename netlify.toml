@@ -6,6 +6,7 @@
 [build.environment]
   # Matches "engines": { "node": ">=20" } in package.json.
   NODE_VERSION = "20"
+  VITE_REWARDFUL_API_KEY = "65777b"
 
 [functions]
   node_bundler = "esbuild"

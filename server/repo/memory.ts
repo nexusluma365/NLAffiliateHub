@@ -181,8 +181,11 @@ export class MemoryRepo implements Repo {
   async getOrderByPaymentIntent(pi: string) {
     return [...this.orders.values()].find((o) => o.stripe_payment_intent_id === pi) ?? null;
   }
-  async getOrderByReferral(r: string) {
-    return [...this.orders.values()].find((o) => o.rewardful_referral_id === r) ?? null;
+  async getOrderByStripeCustomerId(customerId: string) {
+    return [...this.orders.values()].find((o) => o.stripe_customer_id === customerId) ?? null;
+  }
+  async getOrdersByReferral(r: string) {
+    return [...this.orders.values()].filter((o) => o.rewardful_referral_id === r);
   }
   async updateOrder(id: string, patch: Partial<Order>) {
     const o = this.orders.get(id);

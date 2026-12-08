@@ -58,10 +58,16 @@ export interface RewardfulCommission {
   sale?: RewardfulSale | null;
 }
 
+export interface RewardfulReferral {
+  id: string;
+  stripe_customer_id?: string | null;
+  affiliate?: { id: string } | null;
+}
+
 export interface RewardfulSale {
   id: string;
   affiliate?: { id: string } | null;
-  referral?: { id: string } | null;
+  referral?: RewardfulReferral | null;
   [k: string]: unknown;
 }
 

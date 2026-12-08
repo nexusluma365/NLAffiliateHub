@@ -15,23 +15,25 @@ interface ReferralLike {
 
 /** Link a Rewardful referral (UUID == Stripe client_reference_id) to our order + affiliate. */
 export async function confirmAttribution(deps: Deps, referral: ReferralLike): Promise<'confirmed' | 'no_order' | 'no_affiliate'> {
-  const order = await deps.repo.getOrderByReferral(referral.id);
-  if (!order) return 'no_order';
+  const orders = await deps.repo.getOrdersByReferral(referral.id);
+  if (!orders.length) return 'no_order';
   const affiliate = referral.affiliate?.id ? await deps.repo.getAffiliateByRewardfulId(referral.affiliate.id) : null;
-  const existing = await deps.repo.getAttributionByOrder(order.id);
-  const reversed = order.payment_status === 'refunded' || existing?.attribution_status === 'reversed';
-  // Rewardful's answer is authoritative: it replaces any checkout-time candidate affiliate.
-  await deps.repo.upsertAttribution({
-    order_id: order.id,
-    affiliate_id: affiliate?.id ?? null,
-    product_id: order.product_id,
-    provider_referral_id: referral.id,
-    attribution_status: reversed ? 'reversed' : affiliate ? 'confirmed' : 'unmatched',
-    sale_amount_cents: existing?.sale_amount_cents ?? order.amount_cents,
-    currency: existing?.currency ?? order.currency,
-    attribution_source: 'rewardful',
-    confirmed_at: affiliate ? (existing?.confirmed_at ?? nowOf(deps).toISOString()) : null,
-  });
+  for (const order of orders) {
+    const existing = await deps.repo.getAttributionByOrder(order.id);
+    const reversed = order.payment_status === 'refunded' || existing?.attribution_status === 'reversed';
+    // One Rewardful referral can lead to purchases of multiple products.
+    await deps.repo.upsertAttribution({
+      order_id: order.id,
+      affiliate_id: affiliate?.id ?? null,
+      product_id: order.product_id,
+      provider_referral_id: referral.id,
+      attribution_status: reversed ? 'reversed' : affiliate ? 'confirmed' : 'unmatched',
+      sale_amount_cents: existing?.sale_amount_cents ?? order.amount_cents,
+      currency: existing?.currency ?? order.currency,
+      attribution_source: 'rewardful',
+      confirmed_at: affiliate ? (existing?.confirmed_at ?? nowOf(deps).toISOString()) : null,
+    });
+  }
   return affiliate ? 'confirmed' : 'no_affiliate';
 }
 
@@ -40,9 +42,13 @@ export async function upsertCommission(deps: Deps, c: RewardfulCommission, payou
   const providerAffiliateId = (sale?.affiliate as { id?: string } | undefined)?.id ?? null;
   const affiliate = providerAffiliateId ? await deps.repo.getAffiliateByRewardfulId(providerAffiliateId) : null;
   const referralId = (sale?.referral as { id?: string } | undefined)?.id ?? null;
-  const order = referralId ? await deps.repo.getOrderByReferral(referralId) : null;
+  const stripeCustomerId = sale?.referral?.stripe_customer_id ?? null;
+  const referredOrders = referralId ? await deps.repo.getOrdersByReferral(referralId) : [];
+  const order = stripeCustomerId
+    ? await deps.repo.getOrderByStripeCustomerId(stripeCustomerId)
+    : referredOrders.length === 1 ? referredOrders[0] : null;
 
-  if (referralId && order) await confirmAttribution(deps, { id: referralId, affiliate: providerAffiliateId ? { id: providerAffiliateId } : null });
+  if (referralId) await confirmAttribution(deps, { id: referralId, affiliate: providerAffiliateId ? { id: providerAffiliateId } : null });
 
   // Payout payloads may omit the nested sale: keep previously reconciled links in that case.
   const prev = await deps.repo.getCommissionSnapshot(c.id);

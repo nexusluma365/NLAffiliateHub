@@ -5,15 +5,22 @@
 
 export interface RewardfulContext { referral: string; affiliateId: string }
 
+interface RewardfulWindow extends Window {
+  rewardful?: (event: 'ready', cb: () => void) => void;
+  Rewardful?: { referral?: string; affiliate?: { id?: string; token?: string } | false };
+}
+
 export function getRewardfulContext(timeoutMs = 1500): Promise<RewardfulContext> {
   return new Promise((resolve) => {
     const read = (): RewardfulContext => {
-      const r = typeof window !== 'undefined' ? window.Rewardful : undefined;
+      const browserWindow = typeof window !== 'undefined' ? window as RewardfulWindow : undefined;
+      const r = browserWindow?.Rewardful;
       return { referral: r?.referral || '', affiliateId: (r?.affiliate && r.affiliate.id) || '' };
     };
-    if (typeof window === 'undefined' || typeof window.rewardful !== 'function') return resolve(read());
+    const browserWindow = typeof window !== 'undefined' ? window as RewardfulWindow : undefined;
+    if (!browserWindow || typeof browserWindow.rewardful !== 'function') return resolve(read());
     const timer = setTimeout(() => resolve(read()), timeoutMs);
-    window.rewardful('ready', () => {
+    browserWindow.rewardful('ready', () => {
       clearTimeout(timer);
       resolve(read());
     });

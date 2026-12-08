@@ -159,6 +159,7 @@ describe('10. checkout uses server-validated pricing', () => {
     expect(params.line_items![0].price_data!.unit_amount).toBe(4900);
     expect(params.metadata!.product_id).toBe(p.id);
     expect(params.mode).toBe('payment');
+    expect(params.customer_creation).toBe('always');
   });
 
   it('passes the Rewardful referral as client_reference_id only when it is a valid UUID', async () => {
@@ -167,9 +168,9 @@ describe('10. checkout uses server-validated pricing', () => {
     await createCheckoutSession(deps, { slug: p.slug, referral: '7f0a9b3c-1d2e-4f50-8a6b-9c0d1e2f3a4b' }, 'c');
     await createCheckoutSession(deps, { slug: p.slug, referral: '' }, 'c');
     await createCheckoutSession(deps, { slug: p.slug, referral: 'x"; drop' }, 'c');
+    await createCheckoutSession(deps, { slug: p.slug }, 'c');
     expect(stripe.sessions[0].client_reference_id).toBe('7f0a9b3c-1d2e-4f50-8a6b-9c0d1e2f3a4b');
-    expect('client_reference_id' in stripe.sessions[1]).toBe(false);
-    expect('client_reference_id' in stripe.sessions[2]).toBe(false);
+    expect(stripe.sessions.slice(1).every((session) => !('client_reference_id' in session))).toBe(true);
   });
 
   it('refuses drafts, samples, and Stripe prices that disagree with the product', async () => {

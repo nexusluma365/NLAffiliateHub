@@ -97,6 +97,7 @@ export type FulfillmentStatus = 'pending' | 'fulfilled' | 'revoked' | 'suspended
 export interface Order {
   id: string;
   customer_id: string | null;
+  stripe_customer_id: string | null;
   product_id: string;
   stripe_checkout_session_id: string;
   stripe_payment_intent_id: string | null;
@@ -244,7 +245,8 @@ export interface Repo {
   getOrder(id: string): Promise<Order | null>;
   getOrderBySession(sessionId: string): Promise<Order | null>;
   getOrderByPaymentIntent(pi: string): Promise<Order | null>;
-  getOrderByReferral(referralId: string): Promise<Order | null>;
+  getOrderByStripeCustomerId(customerId: string): Promise<Order | null>;
+  getOrdersByReferral(referralId: string): Promise<Order[]>;
   updateOrder(id: string, patch: Partial<Order>): Promise<Order>;
 
   /** Insert-or-return by order_id. */

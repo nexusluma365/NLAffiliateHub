@@ -95,8 +95,9 @@ async function upsertOrderForSession(deps: Deps, session: Stripe.Checkout.Sessio
   if (!product) throw new Error(`session ${session.id} references unknown product ${productId}`);
 
   const email = session.customer_details?.email ?? session.customer_email;
+  const stripeCustomerId = idOf(session.customer);
   const customer = email
-    ? await deps.repo.upsertCustomer({ email, full_name: session.customer_details?.name ?? null, stripe_customer_id: idOf(session.customer) })
+    ? await deps.repo.upsertCustomer({ email, full_name: session.customer_details?.name ?? null, stripe_customer_id: stripeCustomerId })
     : null;
 
   const expected = Number(session.metadata?.expected_amount_cents);
@@ -107,6 +108,7 @@ async function upsertOrderForSession(deps: Deps, session: Stripe.Checkout.Sessio
   const referral = sanitizeReferralId(session.client_reference_id) ?? sanitizeReferralId(session.metadata?.rewardful_referral);
   const { order } = await deps.repo.upsertOrder({
     customer_id: customer?.id ?? null,
+    stripe_customer_id: stripeCustomerId,
     product_id: product.id,
     stripe_checkout_session_id: session.id,
     stripe_payment_intent_id: idOf(session.payment_intent),

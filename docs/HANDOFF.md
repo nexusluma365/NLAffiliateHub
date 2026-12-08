@@ -66,6 +66,8 @@ Use **test mode** for every provider until the acceptance test in §5 passes.
    - `20261208000000_init.sql`
    - `20261208100000_phase2_marketplace_and_site_content.sql`
    - `20261209000000_phase3_live_commissions_alerts.sql`
+   - `20261209100000_initial_categories.sql`
+   - `20261209110000_order_stripe_customer_correlation.sql`
 3. In Auth → Providers → Email, turn on **Confirm email**.
 4. In Auth → URL Configuration:
    - Set the Site URL to your `APP_BASE_URL`.
@@ -90,7 +92,7 @@ Use **test mode** for every provider until the acceptance test in §5 passes.
 
 ### 3.3 Rewardful
 1. Settings → Stripe: connect the **same** Stripe account. Without this, Rewardful never sees your sales.
-2. Company settings: copy the public **API Key** into `VITE_REWARDFUL_API_KEY` and the **API Secret** into `REWARDFUL_API_SECRET`.
+2. Company settings: the public tracking key `65777b` is configured for the site build. Keep the **API Secret** in `REWARDFUL_API_SECRET` (server-side only).
 3. Create campaigns whose commission matches your listings. A $97 product paying 50% needs a 50% campaign. Put the default campaign's ID in `REWARDFUL_DEFAULT_CAMPAIGN_ID`. Each affiliate belongs to one campaign, so the simplest setup is one campaign for the whole program.
 4. Set the refund-window / "days until commissions are due" to match your refund policy. This is what holds commissions in **Pending**.
 5. Webhooks → add `https://<site>/api/webhooks/rewardful`. Select these events:

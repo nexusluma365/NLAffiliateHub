@@ -13,7 +13,3 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
-interface Window {
-  rewardful?: (event: 'ready', cb: () => void) => void;
-  Rewardful?: { referral?: string; affiliate?: { id?: string; token?: string } | false };
-}

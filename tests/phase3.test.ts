@@ -71,6 +71,59 @@ describe('7. Instant commission visibility', () => {
     expect(attr.sale_amount_cents).toBe(4900);
   });
 
+  it('matches each Rewardful commission to the exact product order when a referral buys multiple products', async () => {
+    const { deps, repo, product, rwId } = await readyAffiliate();
+    const secondProduct = addProduct(repo, {
+      name: 'Second Product',
+      slug: 'second-product',
+      price_cents: 12900,
+      commission_value: 5000,
+      commission_display: '50%',
+      sales_page_url: 'https://app.nexusluma.test/offer/second-product',
+    });
+    const firstSession = paidSession(product.id, {
+      id: 'cs_test_first_product',
+      customer: 'cus_first_product',
+      payment_intent: 'pi_first_product',
+      amount_total: 9700,
+      client_reference_id: REFERRAL,
+    });
+    const secondSession = paidSession(secondProduct.id, {
+      id: 'cs_test_second_product',
+      customer: 'cus_second_product',
+      payment_intent: 'pi_second_product',
+      amount_total: 12900,
+      client_reference_id: REFERRAL,
+    });
+    await processStripeEvent(deps, stripeEvent('evt_first_product', 'checkout.session.completed', firstSession));
+    await processStripeEvent(deps, stripeEvent('evt_second_product', 'checkout.session.completed', secondSession));
+    const firstOrder = await repo.getOrderBySession(firstSession.id);
+    const secondOrder = await repo.getOrderBySession(secondSession.id);
+    expect(firstOrder?.stripe_customer_id).toBe('cus_first_product');
+    expect(secondOrder?.stripe_customer_id).toBe('cus_second_product');
+
+    const commissionEvent = (eventId: string, commissionId: string, stripeCustomerId?: string) =>
+      processRewardfulEvent(deps, {
+        event: { id: eventId, type: 'commission.created' },
+        object: {
+          ...commission(commissionId, rwId, { amount: commissionId === 'com_second' ? 6450 : 4850 }),
+          sale: {
+            id: `sale_${commissionId}`,
+            affiliate: { id: rwId },
+            referral: { id: REFERRAL, ...(stripeCustomerId ? { stripe_customer_id: stripeCustomerId } : {}) },
+          },
+        },
+      });
+
+    await commissionEvent('rw_first_product', 'com_first', 'cus_first_product');
+    await commissionEvent('rw_second_product', 'com_second', 'cus_second_product');
+    await commissionEvent('rw_ambiguous_product', 'com_ambiguous');
+
+    expect(repo.commissions.get('com_first')).toMatchObject({ order_id: firstOrder!.id, product_id: product.id, amount_cents: 4850 });
+    expect(repo.commissions.get('com_second')).toMatchObject({ order_id: secondOrder!.id, product_id: secondProduct.id, amount_cents: 6450 });
+    expect(repo.commissions.get('com_ambiguous')).toMatchObject({ order_id: null, product_id: null });
+  });
+
   it('commission lifecycle notifies and emails exactly once per status, including duplicate webhooks', async () => {
     const { deps, repo, product, rwId, mailer } = await readyAffiliate();
     await processStripeEvent(deps, stripeEvent('evt_3', 'checkout.session.completed', paidSession(product.id, { client_reference_id: REFERRAL })));

@@ -145,6 +145,24 @@ describe('4. referral links', () => {
     expect(isValidRewardfulToken(url.searchParams.get('via')!)).toBe(true);
   });
 
+  it('builds distinct tracked links for multiple product sales pages', async () => {
+    const { deps, repo } = makeDeps();
+    const { user } = addAffiliateUser(repo);
+    await onboardAffiliate(deps, user);
+    const first = addProduct(repo, { slug: 'first-offer', sales_page_url: 'https://app.nexusluma.test/offer/first-offer' });
+    const second = addProduct(repo, { slug: 'second-offer', sales_page_url: 'https://app.nexusluma.test/offer/second-offer' });
+
+    const firstEnrollment = await enrollForUser(deps, user, first.id);
+    const secondEnrollment = await enrollForUser(deps, user, second.id);
+    const firstUrl = new URL(firstEnrollment.referral_url!);
+    const secondUrl = new URL(secondEnrollment.referral_url!);
+
+    expect(firstUrl.pathname).toBe('/offer/first-offer');
+    expect(secondUrl.pathname).toBe('/offer/second-offer');
+    expect(firstUrl.searchParams.get('via')).toBeTruthy();
+    expect(secondUrl.searchParams.get('via')).toBe(firstUrl.searchParams.get('via'));
+  });
+
   it('rejects bad tokens and non-https pages', () => {
     expect(() => buildReferralUrl('https://a.com', 'bad token!')).toThrow();
     expect(() => buildReferralUrl('http://a.com', 'tok')).toThrow();

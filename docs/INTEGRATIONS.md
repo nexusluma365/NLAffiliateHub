@@ -62,6 +62,7 @@ resource. Commission → sale → `affiliate.id` and `referral.id` are taken fro
    - Publishing checks that the product's mapped campaign pays exactly the commission the listing advertises.
    - If an affiliate's campaign differs from the product's campaign, the enrollment is marked `campaign_conflict` and no link is issued, so the affiliate never gets a link with terms that will not be honoured.
    - The simplest setup is one program-wide campaign. With several commission tiers, an admin moves affiliates between campaigns in Rewardful.
+   - Rewardful's documented campaign object has one `commission_percent` (or one fixed `commission_amount_cents`), and its commission object identifies the campaign used. Its docs do not describe product-specific rate overrides for one affiliate. Different campaigns can segment affiliates by rate; this app intentionally does not issue cross-campaign product links.
 
 3. **Traffic numbers are per link, not per product.** Visitor and lead counts cover the affiliate's whole link. Per-product conversions and commissions come from local attribution records matched to Rewardful referrals. The UI labels per-product visits as unavailable.
 
@@ -80,6 +81,7 @@ resource. Commission → sale → `affiliate.id` and `referral.id` are taken fro
   - When an optional Stripe Price ID is set, it must be an active one-time price that exactly matches the product price, both when publishing and when checking out.
   - Promotion codes are turned off.
   - `customer_creation: 'always'` links each purchase to a Stripe Customer.
+  - The Stripe customer ID is also stored on the order. Rewardful's documented sale/referral object includes `stripe_customer_id`, which lets commissions for multiple products be matched to the exact Checkout Session order even when purchases share one referral ID.
 - **Webhooks.** The endpoint is `/api/webhooks/stripe`, and the signature is checked with `stripe.webhooks.constructEvent` against the raw body. Subscribe to:
   - `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`
   - `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`

@@ -192,10 +192,13 @@ export class SupabaseRepo implements Repo {
   async getOrderByPaymentIntent(pi: string) {
     return maybe<Order>(await this.db.from('orders').select('*').eq('stripe_payment_intent_id', pi).maybeSingle(), 'order by pi');
   }
-  async getOrderByReferral(r: string) {
-    return maybe<Order>(
-      await this.db.from('orders').select('*').eq('rewardful_referral_id', r).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-      'order by referral',
+  async getOrderByStripeCustomerId(customerId: string) {
+    return maybe<Order>(await this.db.from('orders').select('*').eq('stripe_customer_id', customerId).maybeSingle(), 'order by stripe customer');
+  }
+  async getOrdersByReferral(r: string) {
+    return must<Order[]>(
+      await this.db.from('orders').select('*').eq('rewardful_referral_id', r).order('created_at', { ascending: true }),
+      'orders by referral',
     );
   }
   async updateOrder(id: string, patch: Partial<Order>) {
