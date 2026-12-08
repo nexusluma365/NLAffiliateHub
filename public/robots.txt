@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /order/
+Disallow: /checkout/
+Disallow: /api/
+Disallow: /affiliate/reset-password
+
+Sitemap: /sitemap.xml

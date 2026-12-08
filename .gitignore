@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+.env.local
+.netlify
+coverage
+ui-report
+.DS_Store
