@@ -13,27 +13,24 @@ const APP = process.env.DEMO_APP_URL ?? 'http://localhost:5480';
 // ---------------------------------------------------------------- demo data
 const cat = (id, name) => ({ id, name, slug: name.toLowerCase().replace(/\W+/g, '-'), description: null });
 const CATS = [
-  cat('10000000-0000-4000-8000-000000000001', 'Business'),
-  cat('10000000-0000-4000-8000-000000000002', 'Artificial Intelligence'),
-  cat('10000000-0000-4000-8000-000000000003', 'Personal Finance'),
-  cat('10000000-0000-4000-8000-000000000004', 'Marketing'),
+  cat('10000000-0000-4000-8000-000000000001', 'Rent Ready'),
+  cat('10000000-0000-4000-8000-000000000002', 'Credit'),
 ];
 const NAMES = [
-  'AI Content Engine', 'Freelancer Pricing Playbook', 'Budget Reset Workbook', 'Email Funnel Blueprint',
-  'Prompt Library Pro', 'Solo Founder OS', 'Debt-Free Roadmap', 'Social Growth Toolkit',
-  'Automation Starter Kit', 'Offer Design Masterclass', 'Side-Income Planner', 'Launch Week Checklist',
+  'RentReady',
+  'Credit Offer',
 ];
 const product = (i) => {
   const price = 2900 + i * 1000;
   const pct = i % 3 !== 0;
   return {
     id: `00000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`,
-    slug: `demo-${NAMES[i - 1].toLowerCase().replace(/\W+/g, '-')}`,
-    name: `${NAMES[i - 1]} (Demo)`,
-    category_id: CATS[i % 4].id,
+    slug: NAMES[i - 1].toLowerCase().replace(/\W+/g, '-'),
+    name: NAMES[i - 1],
+    category_id: CATS[i - 1].id,
     image_url: null,
-    transformation_description: 'Demo listing: shows how a product transformation statement appears to affiliates and customers.',
-    short_description: 'Demo short description for local preview.',
+    transformation_description: 'Demo listing for local marketplace testing.',
+    short_description: 'Demo offer for local preview and testing.',
     price_cents: price,
     currency: 'usd',
     commission_type: pct ? 'percentage' : 'fixed',
@@ -43,7 +40,7 @@ const product = (i) => {
     featured: i <= 6,
     is_sample: false,
     published_at: new Date(Date.UTC(2026, 11, i)).toISOString(),
-    sales_page_url: `${APP}/offer/demo-${NAMES[i - 1].toLowerCase().replace(/\W+/g, '-')}`,
+    sales_page_url: `${APP}/offer/${NAMES[i - 1].toLowerCase().replace(/\W+/g, '-')}`,
   };
 };
 const PRODUCTS = Array.from({ length: NAMES.length }, (_, i) => product(i + 1));
