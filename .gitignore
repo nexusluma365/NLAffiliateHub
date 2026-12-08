@@ -6,3 +6,4 @@ dist
 coverage
 ui-report
 .DS_Store
+supabase/.temp

@@ -2,6 +2,8 @@
 # Applies the migration + seed to a throwaway local PostgreSQL and runs RLS tests.
 # Requires PostgreSQL 15+ binaries on PATH (initdb, pg_ctl, psql).
 set -euo pipefail
+# macOS Homebrew PostgreSQL refuses to start without an explicit locale.
+export LC_ALL="${LC_ALL:-en_US.UTF-8}" LANG="${LANG:-en_US.UTF-8}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PGBIN="${PGBIN:-$(dirname "$(command -v pg_ctl 2>/dev/null || ls /usr/lib/postgresql/*/bin/pg_ctl | tail -1)")}"
 TMP="$(mktemp -d)"
