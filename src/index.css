@@ -94,3 +94,125 @@ html.lenis { scroll-behavior: auto; }
     radial-gradient(closest-side, transparent 97%, rgba(150,200,255,.9) 99.2%, transparent 100%);
   box-shadow: 0 -30px 120px -10px rgba(105,183,255,.55), 0 -6px 30px rgba(170,215,255,.35), inset 0 40px 120px -40px rgba(80,150,255,.5);
 }
+
+/* =====================================================================
+   Light dashboard theme — affiliate + admin app shell (<div class="theme-light">).
+   White background, white surfaces, layered dark-navy shadows for 3D depth.
+   Scoped so the public marketing site keeps its dark cinematic design.
+   ===================================================================== */
+.theme-light { color-scheme: light; background: #fff; color: #0B1426; }
+html:has(.theme-light), body:has(.theme-light) { background: #fff; }
+.theme-light select option { background: #fff; color: #0B1426; }
+.theme-light ::selection { background: rgba(47, 102, 234, 0.22); }
+
+/* Depth: one shadow recipe used everywhere (navy, layered: contact + mid + ambient) */
+.theme-light .card,
+.theme-light .glass,
+.theme-light .table-wrap {
+  background: #fff;
+  border-color: rgba(15, 35, 90, 0.08);
+  backdrop-filter: none;
+  box-shadow:
+    0 1px 2px rgba(11, 20, 38, 0.08),
+    0 8px 18px -6px rgba(14, 36, 92, 0.24),
+    0 24px 48px -18px rgba(11, 31, 77, 0.45);
+}
+.theme-light .card-hover { transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease; }
+.theme-light .card-hover:hover {
+  background: #fff;
+  border-color: rgba(47, 102, 234, 0.35);
+  box-shadow:
+    0 2px 4px rgba(11, 20, 38, 0.08),
+    0 14px 28px -8px rgba(14, 36, 92, 0.30),
+    0 36px 70px -22px rgba(11, 31, 77, 0.55);
+}
+
+/* Inset / nested panels and dark utility backgrounds become soft blue-gray */
+.theme-light [class*="bg-night"],
+.theme-light [class*="bg-deep"],
+.theme-light [class*="bg-ink"],
+.theme-light [class*="bg-panel"] { background-color: #F4F7FC; }
+.theme-light .bg-white\/5,
+.theme-light .bg-white\/10,
+.theme-light .bg-white\/\[0\.06\],
+.theme-light .hover\:bg-white\/5:hover,
+.theme-light .hover\:bg-white\/\[0\.06\]:hover { background-color: rgba(15, 35, 90, 0.05); }
+.theme-light .bg-white\/\[0\.02\],
+.theme-light .bg-white\/\[0\.03\],
+.theme-light .bg-black\/20 { background-color: #fff; }
+
+/* Shell chrome */
+.theme-light .app-sidebar {
+  background: #fff;
+  border-color: rgba(15, 35, 90, 0.08);
+  backdrop-filter: none;
+  box-shadow: 6px 0 28px -14px rgba(11, 31, 77, 0.28);
+}
+.theme-light .app-header {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 35, 90, 0.08);
+  box-shadow: 0 8px 24px -16px rgba(11, 31, 77, 0.35);
+}
+
+/* Lines */
+.theme-light .border-line,
+.theme-light [class*="border-white"] { border-color: rgba(15, 35, 90, 0.10); }
+.theme-light .divide-line > :not([hidden]) ~ :not([hidden]) { border-color: rgba(15, 35, 90, 0.08); }
+.theme-light .bg-line { background-color: rgba(15, 35, 90, 0.10); }
+.theme-light .ring-white\/10 { --tw-ring-color: rgba(15, 35, 90, 0.10); }
+
+/* Text */
+.theme-light .text-white,
+.theme-light .hover\:text-white:hover,
+.theme-light .group:hover .group-hover\:text-white { color: #0B1426; }
+.theme-light .text-white\/90,
+.theme-light .text-white\/85 { color: #1B2A44; }
+.theme-light .text-white\/75,
+.theme-light .text-white\/70 { color: #3A4A66; }
+.theme-light .text-mist,
+.theme-light .muted { color: #55657F; }
+.theme-light .text-mist\/70,
+.theme-light .text-mist\/60 { color: #7A88A0; }
+.theme-light .text-sky { color: #1F5FD6; }
+.theme-light .text-glow,
+.theme-light .hover\:text-glow:hover { color: #2453C9; }
+.theme-light .text-\[\#CFE6FF\],
+.theme-light .text-\[\#B9D4FF\] { color: #1D4BB8; }
+.theme-light .text-red-100, .theme-light .text-red-200, .theme-light .text-red-300 { color: #B42318; }
+.theme-light .text-emerald-100, .theme-light .text-emerald-200, .theme-light .text-emerald-300 { color: #067647; }
+.theme-light .text-amber-100, .theme-light .text-amber-200, .theme-light .text-amber-300 { color: #93370D; }
+.theme-light .h1, .theme-light .h2, .theme-light .display { color: #0B1426; }
+.theme-light .eyebrow { color: #2453C9; }
+.theme-light .label { color: #1B2A44; }
+.theme-light .table th { color: #55657F; }
+.theme-light .table td { color: #1B2A44; }
+
+/* Controls */
+.theme-light .input {
+  background: #fff;
+  color: #0B1426;
+  border-color: rgba(15, 35, 90, 0.18);
+  box-shadow: inset 0 1px 2px rgba(11, 20, 38, 0.05);
+}
+.theme-light .input::placeholder { color: #8A97AD; }
+.theme-light .btn-secondary {
+  background: #fff;
+  color: #0B1426;
+  border-color: rgba(15, 35, 90, 0.16);
+  backdrop-filter: none;
+  box-shadow: 0 1px 2px rgba(11, 20, 38, 0.06), 0 6px 14px -8px rgba(14, 36, 92, 0.28);
+}
+.theme-light .btn-secondary:hover { background: #F7FAFF; border-color: rgba(47, 102, 234, 0.45); }
+.theme-light .btn-ghost { color: #44557A; }
+.theme-light .btn-ghost:hover { background: rgba(15, 35, 90, 0.06); color: #0B1426; }
+/* White text stays white on solid brand blue */
+.theme-light .btn-primary,
+.theme-light .btn-primary *,
+.theme-light .bg-accent.text-white,
+.theme-light .bg-accent .text-white { color: #fff; }
+
+/* Charts */
+.theme-light .chart-grid { stroke: rgba(15, 35, 90, 0.10); }
+.theme-light .chart-axis { stroke: rgba(15, 35, 90, 0.28); }
+.theme-light .chart-label { fill: #55657F; }
+.theme-light .chart-hover { fill: rgba(15, 35, 90, 0.04); }

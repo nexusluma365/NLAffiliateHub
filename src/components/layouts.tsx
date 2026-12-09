@@ -256,16 +256,16 @@ function AppShell({ nav, title, badge, children, footer, headerExtra }: { nav: N
     </>
   );
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[16rem_1fr]">
+    <div className="theme-light min-h-screen lg:grid lg:grid-cols-[16rem_1fr]">
       <a href="#main" className="sr-only z-[70] rounded-md bg-accent px-3 py-2 focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
-      <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-deep/60 p-4 backdrop-blur-xl lg:flex">
+      <aside className="app-sidebar sticky top-0 hidden h-screen flex-col border-r border-line bg-deep/60 p-4 backdrop-blur-xl lg:flex">
         <Link to="/" className="mb-2 px-2 py-3" aria-label="Nexus Luma home"><Logo /></Link>
         {badge && <span className="mb-4 ml-3 w-fit rounded-full border border-glow/30 bg-glow/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-glow">{badge}</span>}
         <nav className="flex flex-1 flex-col gap-1" aria-label={`${badge ?? 'App'} navigation`}>{links}</nav>
         {footer}
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-line bg-night/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <header className="app-header sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-line bg-night/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <Link to="/" className="lg:hidden" aria-label="Nexus Luma home"><Logo compact /></Link>
           <div className="hidden text-sm text-mist lg:block">{badge ?? ''}</div>
           <div className="flex items-center gap-2">

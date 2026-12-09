@@ -89,8 +89,8 @@ export function PerformanceChart({ daily, title = 'Performance', currency = 'usd
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${metricLabel} per period, ${fmt(total)} in total. Use "Table" for exact values.`}>
             {[0, 0.5, 1].map((f) => (
               <g key={f}>
-                <line x1={PAD.left} x2={W - PAD.right} y1={y(max * f)} y2={y(max * f)} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
-                <text x={PAD.left - 8} y={y(max * f)} dy="0.32em" textAnchor="end" fontSize="11" fill="rgba(200,212,235,0.7)">{money ? formatMoney(max * f, currency).replace(/\.00$/, '') : Math.round(max * f)}</text>
+                <line className="chart-grid" x1={PAD.left} x2={W - PAD.right} y1={y(max * f)} y2={y(max * f)} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
+                <text className="chart-label" x={PAD.left - 8} y={y(max * f)} dy="0.32em" textAnchor="end" fontSize="11" fill="rgba(200,212,235,0.7)">{money ? formatMoney(max * f, currency).replace(/\.00$/, '') : Math.round(max * f)}</text>
               </g>
             ))}
             {buckets.map((b, i) => {
@@ -102,18 +102,18 @@ export function PerformanceChart({ daily, title = 'Performance', currency = 'usd
               return (
                 <g key={b.key} tabIndex={0} role="graphics-symbol" aria-label={`${b.label}: ${fmt(v)}`}
                   onMouseEnter={() => setActive(i)} onMouseLeave={() => setActive(null)} onFocus={() => setActive(i)} onBlur={() => setActive(null)} className="outline-none">
-                  <rect x={PAD.left + i * step} y={PAD.top} width={step} height={plotH} fill={active === i ? 'rgba(255,255,255,0.04)' : 'transparent'} />
+                  <rect className={active === i ? 'chart-hover' : undefined} x={PAD.left + i * step} y={PAD.top} width={step} height={plotH} fill={active === i ? 'rgba(255,255,255,0.04)' : 'transparent'} />
                   {h > 0.5 && (
                     <path fill={BAR} opacity={active === null || active === i ? 1 : 0.55}
                       d={`M${x},${PAD.top + plotH} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${PAD.top + plotH} Z`} />
                   )}
                   {(i % labelEvery === 0 || i === n - 1) && (
-                    <text x={PAD.left + i * step + step / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="rgba(200,212,235,0.7)">{b.label}</text>
+                    <text className="chart-label" x={PAD.left + i * step + step / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="rgba(200,212,235,0.7)">{b.label}</text>
                   )}
                 </g>
               );
             })}
-            <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + plotH} y2={PAD.top + plotH} stroke="rgba(255,255,255,0.2)" strokeWidth={1} />
+            <line className="chart-axis" x1={PAD.left} x2={W - PAD.right} y1={PAD.top + plotH} y2={PAD.top + plotH} stroke="rgba(255,255,255,0.2)" strokeWidth={1} />
           </svg>
           {active !== null && buckets[active] && (
             <div className={`pointer-events-none absolute -translate-y-full whitespace-nowrap rounded-lg border border-line bg-deep px-3 py-2 text-xs shadow-xl ${active >= n - 2 ? '-translate-x-full' : active <= 1 ? '' : '-translate-x-1/2'}`}

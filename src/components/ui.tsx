@@ -304,10 +304,10 @@ export function Reveal({ children, className = '', delay = 0, as: Tag = 'div' }:
 /* ----------------------------------------------------------------- Logo */
 function LogoMark() {
   return (
-    <svg viewBox="0 0 40 40" className="h-9 w-9" aria-hidden>
+    <svg viewBox="0 0 40 40" className="h-9 w-9 text-white" aria-hidden>
       <defs><linearGradient id="nl-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FF9A3D" /><stop offset="1" stopColor="#2F66EA" /></linearGradient></defs>
       <circle cx="20" cy="20" r="13" fill="none" stroke="url(#nl-g)" strokeWidth="2.4" />
-      <path d="M14 27V13l12 14V13" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M14 27V13l12 14V13" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
