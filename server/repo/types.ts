@@ -346,6 +346,9 @@ export interface Repo {
   getAsset(id: string): Promise<ProductAsset | null>;
   insertAsset(asset: Omit<ProductAsset, 'id'>): Promise<ProductAsset>;
   setProductStatus(id: string, status: ProductStatus): Promise<void>;
+  /** True when the product has orders, checkouts, clicks or commissions (must be archived, not deleted). */
+  productHasHistory(id: string): Promise<boolean>;
+  deleteProduct(id: string): Promise<void>;
   getSettings(): Promise<ProgramSettings>;
   /** Admin-approved hosts for external sales and thank-you pages. */
   listApprovedDomains(): Promise<string[]>;

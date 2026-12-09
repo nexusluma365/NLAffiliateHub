@@ -40,6 +40,12 @@ describe('Test A — affiliate registration', () => {
     expect(affiliateSignupSchema.safeParse({ ...validSignup, website: 'javascript:alert(1)' }).success).toBe(false);
   });
 
+  it('the quick signup needs only name, email, password and terms (channel/website optional)', () => {
+    expect(affiliateSignupSchema.safeParse({ fullName: 'Al Smith', email: 'al@example.com', password: 'abcdefgh12', acceptTerms: true }).success).toBe(true);
+    expect(affiliateSignupSchema.safeParse({ fullName: 'Al Smith', email: 'al@example.com', password: 'abcdefgh12', promoChannel: '', website: '', acceptTerms: true }).success).toBe(true);
+    expect(affiliateSignupSchema.safeParse({ fullName: 'Al Smith', email: 'al@example.com', password: 'short1', acceptTerms: true }).success).toBe(false);
+  });
+
   it('detects Supabase "already registered" signups (duplicate email)', () => {
     expect(isExistingAccountSignup({ user: { identities: [] } })).toBe(true);
     expect(isExistingAccountSignup({ user: { identities: [{}] } })).toBe(false);

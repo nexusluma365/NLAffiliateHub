@@ -57,6 +57,15 @@ npm run preflight    # checks production env vars without printing secrets
 npm run provision-admin   # grant the admin role (see HANDOFF §3.9)
 ```
 
-## Not yet verified live
+## Live status
 
-Nothing has been run against your real Stripe, Supabase, R2, Resend or Netlify accounts yet, because no credentials were available. Run the acceptance test in [HANDOFF §8](docs/HANDOFF.md#8-acceptance-test-live-services-stripe-test-mode) in Stripe test mode before taking real orders. The legal pages also contain bracketed placeholders that must be reviewed by counsel.
+The live services are configured: Netlify hosting, the Supabase database (all migrations applied), auth with SMTP sent through Resend, the Stripe **test-mode** Checkout webhook, R2 buckets and Resend email.
+
+Not verified yet:
+- a real end-to-end test purchase (publish a product, then follow [HANDOFF §8](docs/HANDOFF.md#8-acceptance-test-live-services-stripe-test-mode));
+- Stripe Connect payouts: Connect must be enabled on the Stripe account first;
+- live-mode keys.
+
+The legal pages still contain bracketed placeholders that counsel must review.
+
+**Admin:** press ⌘A / Ctrl+A on any page to reach the admin sign-in. See [HANDOFF §8b](docs/HANDOFF.md#8b-admin-access-and-product-management).

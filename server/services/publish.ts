@@ -143,3 +143,21 @@ export async function publishProduct(deps: Deps, actorUserId: string, productId:
   await deps.repo.audit(actorUserId, 'product.published', 'products', productId);
   return { published: true as const, checks: result.checks };
 }
+
+/**
+ * Remove a product. Never-sold products are deleted. Products with any sales history (orders,
+ * checkouts, affiliate clicks or commissions) are archived instead: they leave the marketplace and
+ * their Pay URL stops selling, while financial and affiliate records stay intact.
+ */
+export async function removeProduct(deps: Deps, actorUserId: string, productId: string): Promise<{ outcome: 'deleted' | 'archived' }> {
+  const product = await deps.repo.getProductById(productId);
+  if (!product) throw notFound('Product not found.');
+  if (await deps.repo.productHasHistory(productId)) {
+    if (product.status !== 'archived') await deps.repo.setProductStatus(productId, 'archived');
+    await deps.repo.audit(actorUserId, 'product.archived', 'products', productId, { reason: 'remove requested; product has sales history' });
+    return { outcome: 'archived' };
+  }
+  await deps.repo.deleteProduct(productId);
+  await deps.repo.audit(actorUserId, 'product.deleted', 'products', productId, { name: product.name, slug: product.slug });
+  return { outcome: 'deleted' };
+}

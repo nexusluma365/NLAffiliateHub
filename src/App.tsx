@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Spinner } from './components/ui';
 import { AdminLayout, DashboardLayout, PublicFrame, PublicLayout, RequireRole, ScrollManager } from './components/layouts';
+import { AuthLayout } from './components/AuthLayout';
+import { useAdminShortcut } from './lib/adminShortcut';
 import Home from './pages/public/Home';
 const Marketplace = lazy(() => import('./pages/public/Marketplace'));
 const ProductDetail = lazy(() => import('./pages/public/ProductDetail'));
@@ -10,6 +12,7 @@ const Signup = lazy(() => import('./pages/public/Signup'));
 const Login = lazy(() => import('./pages/public/Login'));
 const ForgotPassword = lazy(() => import('./pages/public/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/public/ResetPassword'));
+const AdminLogin = lazy(() => import('./pages/public/AdminLogin'));
 const Contact = lazy(() => import('./pages/public/Contact'));
 const Terms = lazy(() => import('./pages/public/Legal').then((m) => ({ default: m.Terms })));
 const Privacy = lazy(() => import('./pages/public/Legal').then((m) => ({ default: m.Privacy })));
@@ -46,6 +49,7 @@ const CheckoutCancel = lazy(() => import('./pages/customer/CheckoutCancel'));
 const OrderDownload = lazy(() => import('./pages/customer/OrderDownload'));
 
 export default function App() {
+  useAdminShortcut();
   return (
     <>
     <ScrollManager />
@@ -69,10 +73,15 @@ export default function App() {
         </Route>
         <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/marketplace/:slug" element={<ProductDetail />} />
+      </Route>
+
+      {/* Account pages: light layout matching the dashboards */}
+      <Route element={<AuthLayout />}>
         <Route path="/affiliate/signup" element={<Signup />} />
         <Route path="/affiliate/login" element={<Login />} />
         <Route path="/affiliate/forgot-password" element={<ForgotPassword />} />
         <Route path="/affiliate/reset-password" element={<ResetPassword />} />
+        <Route path="/admin/login" element={<AdminLogin />} />
       </Route>
 
       <Route element={<RequireRole role="affiliate" />}>

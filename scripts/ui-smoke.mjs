@@ -153,6 +153,8 @@ const ROUTES = [
   { path: '/admin/payouts', name: 'admin-payouts', auth: 'admin' },
   { path: '/admin/orders', name: 'admin-orders', auth: 'admin' },
   { path: '/admin/affiliates', name: 'admin-affiliates', auth: 'admin' },
+  { path: '/admin/login', name: 'admin-login' },
+  { path: '/affiliate/forgot-password', name: 'forgot-password' },
 ];
 
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });
@@ -184,6 +186,11 @@ try {
         await page.screenshot({ path: `${OUT}/home-drawer-375.png` });
         await page.keyboard.press('Escape');
         if (await page.getByRole('dialog', { name: 'Site menu' }).count()) failures.push('home@375: Escape did not close drawer');
+      }
+      if (route.name === 'home' && width === 1440) {
+        await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+        await page.waitForTimeout(300);
+        if (!page.url().includes('/admin/login')) failures.push(`home: admin shortcut did not open /admin/login (at ${page.url()})`);
       }
       if (route.name === 'home' && width === 1024) {
         const btn = page.getByRole('button', { name: 'Can I promote multiple products?' });

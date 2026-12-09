@@ -141,6 +141,17 @@ export class SupabaseRepo implements Repo {
   async setProductStatus(id: string, status: Product['status']) {
     must(await this.db.from('products').update({ status }).eq('id', id), 'product status');
   }
+  async productHasHistory(id: string) {
+    for (const table of ['orders', 'checkout_sessions', 'referral_clicks', 'commissions']) {
+      const r = await this.db.from(table).select('id', { count: 'exact', head: true }).eq('product_id', id);
+      if (r.error) throw new Error(`db history ${table}: ${r.error.message}`);
+      if ((r.count ?? 0) > 0) return true;
+    }
+    return false;
+  }
+  async deleteProduct(id: string) {
+    must(await this.db.from('products').delete().eq('id', id), 'product delete');
+  }
   async getSettings() {
     const row = maybe<ProgramSettings>(await this.db.from('program_settings').select('*').maybeSingle(), 'settings');
     return { ...DEFAULT_SETTINGS, ...(row ?? {}) };

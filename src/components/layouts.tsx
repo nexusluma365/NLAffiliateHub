@@ -219,8 +219,8 @@ export function RequireRole({ role }: { role: 'affiliate' | 'admin' }) {
   const { loading, session, profile, affiliate } = useAuth();
   const loc = useLocation();
   if (loading) return <div className="container-site"><Spinner /></div>;
-  if (!session) return <Navigate to={`/affiliate/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
-  if (role === 'admin' && profile?.role !== 'admin') return <Blocked text="You do not have access to this area." />;
+  if (!session) return <Navigate to={role === 'admin' ? '/admin/login' : `/affiliate/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  if (role === 'admin' && profile?.role !== 'admin') return <Navigate to="/admin/login" replace />;
   if (role === 'affiliate' && !affiliate) return <Blocked text="This account is not registered as an affiliate." />;
   return <Outlet />;
 }

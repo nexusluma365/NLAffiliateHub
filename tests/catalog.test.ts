@@ -4,7 +4,7 @@ import { productInputSchema } from '../shared/schemas';
 import { checkUpload } from '../shared/uploadPolicy';
 import { createCheckoutSession } from '../server/services/checkout';
 import { listMarketplace } from '../server/services/marketplace';
-import { publishProduct, validateForPublish } from '../server/services/publish';
+import { publishProduct, removeProduct, validateForPublish } from '../server/services/publish';
 import { registerUploadedAsset, requestUpload } from '../server/services/uploads';
 import { addProduct, makeDeps } from './helpers';
 
@@ -222,5 +222,25 @@ describe('safe uploads', () => {
     expect(asset.verified).toBe(true);
     expect(publicUrl).toBeNull(); // deliverables never get public URLs
     await expect(registerUploadedAsset(deps, 'admin', { productId: p.id, assetType: 'deliverable', storageKey: `products/other/deliverable/x.zip`, fileName: 'x.zip' })).rejects.toThrow();
+  });
+});
+
+describe('removing products', () => {
+  it('deletes never-sold products and archives products with sales history', async () => {
+    const { deps, repo } = makeDeps();
+    const fresh = addProduct(repo, { status: 'draft' });
+    const sold = addProduct(repo);
+    await repo.upsertOrder({
+      customer_id: null, stripe_customer_id: null, product_id: sold.id, stripe_checkout_session_id: 'cs_x', stripe_payment_intent_id: null, amount_cents: 4900, currency: 'usd',
+      payment_status: 'paid', fulfillment_status: 'fulfilled', checkout_id: null, affiliate_id: null, click_id: null, attribution_note: null, subtotal_cents: 4900, discount_cents: 0,
+      tax_cents: 0, stripe_charge_id: null, stripe_fee_cents: null, net_amount_cents: null, dispute_status: null, dispute_amount_cents: 0, dispute_fee_cents: 0, paid_at: null,
+    });
+    expect(await removeProduct(deps, 'admin', fresh.id)).toEqual({ outcome: 'deleted' });
+    expect(repo.products.has(fresh.id)).toBe(false);
+    expect(await removeProduct(deps, 'admin', sold.id)).toEqual({ outcome: 'archived' });
+    expect(repo.products.get(sold.id)!.status).toBe('archived');
+    expect(repo.auditLog.map((a) => a.action)).toEqual(expect.arrayContaining(['product.deleted', 'product.archived']));
+    // An archived product can no longer be bought through its Pay URL.
+    await expect(createCheckoutSession(deps, { slug: sold.slug }, { clientKey: 'c', cookieHeader: null })).rejects.toMatchObject({ status: 404 });
   });
 });

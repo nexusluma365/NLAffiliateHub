@@ -33,6 +33,7 @@ export default {
         dash: { to: { strokeDashoffset: '-40' } },
         aurora: { '0%,100%': { transform: 'translate3d(-5%,0,0) scale(1)' }, '50%': { transform: 'translate3d(5%,-3%,0) scale(1.08)' } },
         toastIn: { from: { opacity: '0', transform: 'translateY(8px)' }, to: { opacity: '1', transform: 'none' } },
+        fadeUp: { from: { opacity: '0', transform: 'translateY(12px)' }, to: { opacity: '1', transform: 'none' } },
       },
       animation: {
         drift: 'drift 9s ease-in-out infinite',
@@ -40,6 +41,7 @@ export default {
         dash: 'dash 1.6s linear infinite',
         aurora: 'aurora 18s ease-in-out infinite',
         toastIn: 'toastIn .2s ease-out',
+        fadeUp: 'fadeUp .45s cubic-bezier(.22,1,.36,1) both',
       },
     },
   },

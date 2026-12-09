@@ -32,12 +32,14 @@ export const affiliateSignupSchema = z
       .max(128)
       .regex(/[A-Za-z]/, 'Include a letter')
       .regex(/[0-9]/, 'Include a number'),
-    confirmPassword: z.string(),
+    /** Optional: the form uses a show/hide toggle instead of a second password field. */
+    confirmPassword: z.string().optional(),
     website: optionalUrl,
-    promoChannel: z.enum(PROMO_CHANNELS, { errorMap: () => ({ message: 'Choose your primary channel' }) }),
-    acceptTerms: z.literal(true, { errorMap: () => ({ message: 'You must accept the affiliate agreement' }) }),
+    /** Optional at signup (can be set later in Profile). */
+    promoChannel: z.enum(PROMO_CHANNELS).optional().or(z.literal('').transform(() => undefined)),
+    acceptTerms: z.literal(true, { errorMap: () => ({ message: 'Please accept the affiliate agreement to continue' }) }),
   })
-  .refine((d) => d.password === d.confirmPassword, {
+  .refine((d) => d.confirmPassword === undefined || d.password === d.confirmPassword, {
     message: 'Passwords do not match',
     path: ['confirmPassword'],
   });

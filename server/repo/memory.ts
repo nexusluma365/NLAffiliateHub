@@ -160,6 +160,15 @@ export class MemoryRepo implements Repo {
     const p = this.products.get(id);
     if (p) p.status = status;
   }
+  async productHasHistory(id: string) {
+    return [...this.orders.values()].some((o) => o.product_id === id) || [...this.checkouts.values()].some((c) => c.product_id === id)
+      || this.clicks.some((c) => c.product_id === id) || [...this.commissions.values()].some((c) => c.product_id === id);
+  }
+  async deleteProduct(id: string) {
+    this.products.delete(id);
+    for (const [k, a] of this.assets) if (a.product_id === id) this.assets.delete(k);
+    for (const [k, e] of this.enrollments) if (e.product_id === id) this.enrollments.delete(k);
+  }
   async getSettings() {
     return { ...this.settings };
   }

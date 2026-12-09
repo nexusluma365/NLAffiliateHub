@@ -49,7 +49,8 @@ Copy `.env.example`. Every variable is explained there. Where each value comes f
 4. **Auth → URL Configuration:** set the Site URL to `APP_BASE_URL`. Add these redirect URLs:
    - `https://<site>/affiliate/login`
    - `https://<site>/affiliate/reset-password`
-5. **Auth → SMTP Settings** (before launch): Supabase's built-in email has a very low hourly limit. Use Resend's SMTP:
+   - `https://<site>/admin/login`
+5. **Auth → SMTP Settings** (already set in `supabase/config.toml` and pushed with `supabase config push`; it reads `RESEND_API_KEY` from the environment): Supabase's built-in email has a very low hourly limit. Use Resend's SMTP:
 
    | Setting | Value |
    |---|---|
@@ -250,6 +251,15 @@ Run this on the deployed site. Use three browser profiles (admin, affiliate, cus
 24. Open `/order/<order-id>/download` without a token. Expected: no access.
 
 Then switch to live keys, re-register the webhook in live mode, make one real low-value purchase, and refund it.
+
+## 8b. Admin access and product management
+
+- **Shortcut:** press **⌘A** (Mac) or **Ctrl+A** (Windows/Linux) on any page, except while typing in a field. A signed-in admin goes straight to `/admin`. Anyone else lands on `/admin/login`.
+- **Admin sign-in** (`/admin/login`) only accepts accounts whose `profiles.role` is `admin`. Other accounts are signed out with an error.
+- **Add a product:** Admin → Products → *Add product*. Fill in the steps, then click *Publish*.
+- **Remove a product:** Admin → Products → *Remove*, or *Remove product* in the editor.
+  - A product with no history (no orders, checkouts, clicks or commissions) is deleted permanently.
+  - A product with any history is **archived** instead. It is hidden from the marketplace and its Pay URL stops selling, but the ledger and buyers' downloads stay intact.
 
 ## 9. Remaining actions that need your own accounts (deliverable H)
 

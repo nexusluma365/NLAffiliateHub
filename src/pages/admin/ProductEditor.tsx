@@ -207,6 +207,23 @@ export default function ProductEditor() {
     await loadAssets();
   };
 
+  const removeProduct = async () => {
+    if (!id || !confirm('Remove this product? It leaves the marketplace and its Pay URL stops selling. Never-sold products are deleted; products with sales history are archived so records stay intact.')) return;
+    setBusy(true);
+    try {
+      const r = await api<{ outcome: 'deleted' | 'archived' }>('/api/admin/products/remove', { body: { productId: id } });
+      if (r.outcome === 'deleted') navigate('/admin/products', { replace: true });
+      else {
+        set('status', 'archived');
+        setMsg({ kind: 'success', text: 'Archived — this product has sales history, so it was hidden instead of deleted. Restore it any time.' });
+      }
+    } catch (e) {
+      setMsg({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const runChecks = async (publish: boolean) => {
     if (!id) return;
     if (!live) {
@@ -475,6 +492,7 @@ export default function ProductEditor() {
               {live && <button className="btn-secondary" disabled={busy} onClick={() => void save('draft')}>Unpublish</button>}
               {form.status !== 'archived' && !isNew && <button className="btn-ghost" disabled={busy} onClick={() => void save('archived')}>Archive</button>}
               {form.status === 'archived' && <button className="btn-secondary" disabled={busy} onClick={() => void save('draft')}>Restore to draft</button>}
+              {!isNew && <button className="btn-ghost text-red-300" disabled={busy} onClick={() => void removeProduct()}>Remove product</button>}
             </div>
             {!id && <p className="muted">Save a draft first to run checks.</p>}
           </>
