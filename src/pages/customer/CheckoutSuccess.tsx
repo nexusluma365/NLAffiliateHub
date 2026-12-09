@@ -16,6 +16,8 @@ export default function CheckoutSuccess() {
   useSeo({ title: 'Order confirmation', noindex: true });
   const [params] = useSearchParams();
   const sessionId = params.get('session_id') ?? '';
+  // Issued by /api/checkout/complete after the server verified the payment with Stripe.
+  const [accessToken] = useState(() => params.get('access') ?? undefined);
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
@@ -71,7 +73,7 @@ export default function CheckoutSuccess() {
       {fulfilled && (
         <>
           <Alert kind="success">Payment confirmed{status?.productName ? ` for ${status.productName}` : ''}. A download link has also been emailed to you.</Alert>
-          {status?.orderId && <DownloadPanel orderId={status.orderId} credentials={{ sessionId }} />}
+          {accessToken ? <DownloadPanel credentials={{ accessToken }} /> : status?.orderId && <DownloadPanel orderId={status.orderId} credentials={{ sessionId }} />}
           {resent
             ? <Alert kind="info">If the order is eligible, a fresh link has been sent to the purchase email. Older links stop working.</Alert>
             : <button className="btn-secondary" onClick={() => void resend()}>Didn’t get the email? Send a new link</button>}

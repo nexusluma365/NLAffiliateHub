@@ -11,6 +11,7 @@ An affiliate marketplace for digital products owned by Nexus Luma LLC. It works 
 | Document | Covers |
 |---|---|
 | [docs/HANDOFF.md](docs/HANDOFF.md) | Setup and launch, step by step |
+| [docs/SELLING_GUIDE.md](docs/SELLING_GUIDE.md) | Adding products, Buy Now on external sales pages, thank-you pages, tracking and payouts |
 | [docs/AFFILIATE_SYSTEM.md](docs/AFFILIATE_SYSTEM.md) | Attribution model, commission ledger, payouts, data model, security |
 | [docs/TESTING.md](docs/TESTING.md) | Test report |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Stripe, R2, Supabase, Resend and Netlify details |
@@ -48,7 +49,7 @@ npm ci
 npm run dev:demo     # local UI with an in-memory demo backend (no accounts needed) → http://localhost:5480
 npx netlify dev      # full local stack with your .env (http://localhost:8888)
 npm run typecheck
-npm test             # 110 unit/integration tests (providers simulated)
+npm test             # 126 unit/integration tests (providers simulated)
 npm run test:db      # migrations + RLS + ledger + concurrency tests on a throwaway local PostgreSQL
 npm run build
 npm run preflight    # checks production env vars without printing secrets

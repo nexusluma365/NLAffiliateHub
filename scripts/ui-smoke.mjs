@@ -81,6 +81,8 @@ function supabaseFixture(url) {
     case 'affiliate_dashboard_stats': return STATS;
     case 'admin_affiliate_summary': return [];
     case 'admin_payout_balances': return [];
+    case 'approved_domains': return [{ domain: 'smartcreditmethod.com', note: null, created_at: '2026-12-09T00:00:00Z' }];
+    case 'product_licenses': return null;
     case 'sync_state': return { last_synced_at: '2026-12-08T00:00:00Z', last_status: 'ok', last_error: null };
     case 'product_assets': return [];
     case 'admin_metrics': return METRICS;
@@ -144,6 +146,9 @@ const ROUTES = [
   { path: '/checkout/success?session_id=cs_test_fixture', name: 'checkout-success' },
   { path: '/order/00000000-0000-4000-8000-000000000001/download?token=fixture', name: 'download' },
   { path: '/order/recover', name: 'recover-downloads' },
+  { path: '/access?t=fixture-access-token-0123456789', name: 'access-download' },
+  { path: '/checkout/unavailable?product=fixture-product-1&reason=not_found', name: 'checkout-unavailable' },
+  { path: '/admin/products/00000000-0000-4000-8000-000000000001/edit?step=4', name: 'admin-sales-integration', auth: 'admin' },
   { path: '/dashboard/payouts', name: 'payouts', auth: 'affiliate' },
   { path: '/admin/payouts', name: 'admin-payouts', auth: 'admin' },
   { path: '/admin/orders', name: 'admin-orders', auth: 'admin' },

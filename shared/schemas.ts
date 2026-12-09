@@ -69,7 +69,10 @@ export const productInputSchema = z
     commission_value: z.number().int().min(0),
     commission_display: z.string().trim().max(120),
     featured: z.boolean(),
-    sales_page_url: z.string().url().nullable().or(z.literal('').transform(() => null)),
+    sales_page_url: z.string().url().nullable().or(z.literal('').transform(() => null))
+      .refine((v) => !v || /^https:\/\//i.test(v), 'Sales page must start with https://'),
+    thank_you_page_url: z.string().url().nullable().or(z.literal('').transform(() => null))
+      .refine((v) => !v || /^https:\/\//i.test(v), 'Thank-you page must start with https://').optional(),
     checkout_configuration_id: z
       .string()
       .trim()
@@ -112,8 +115,8 @@ export const licenseInputSchema = z.object({
 
 export const checkoutRequestSchema = z.object({
   slug: slugSchema,
-  /** Click id from the sales page URL (?nlc=), used when the first-party cookie is unavailable. */
-  clickId: z.string().uuid().optional(),
+  /** Signed click id from the sales page URL (?nlc=<uuid>.<signature>), used when the first-party cookie is unavailable. */
+  clickId: z.string().max(120).regex(/^[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{10,40}$/).optional(),
   /** Random id generated per Buy button press; repeated submissions reuse the same Stripe session. */
   requestId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
   email: z.string().trim().toLowerCase().email().optional(),
@@ -158,12 +161,14 @@ export const registerExistingAssetSchema = z.object({
 });
 
 export const downloadRequestSchema = z.object({
-  orderId: z.string().uuid(),
+  orderId: z.string().uuid().optional(),
   token: z.string().min(20).max(200).optional(),
+  /** Short-lived access token issued after a verified payment (external thank-you pages). */
+  accessToken: z.string().min(20).max(200).optional(),
   /** Stripe Checkout Session id from the thank-you page (valid for a short time after purchase). */
   sessionId: z.string().regex(/^cs_[A-Za-z0-9_]+$/).max(200).optional(),
   assetId: z.string().uuid().optional(),
-});
+}).refine((d) => d.orderId || d.accessToken, 'orderId or accessToken is required');
 
 export const contactSchema = z.object({
   name: z.string().trim().min(2).max(120),

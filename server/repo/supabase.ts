@@ -48,13 +48,13 @@ function maybe<T>(res: Res<T>, ctx: string): T | null {
 }
 
 const DEFAULT_SETTINGS: ProgramSettings = {
-  attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false,
+  attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false, auto_payouts: true,
 };
 
 export class SupabaseRepo implements Repo {
   constructor(private db: SupabaseClient) {}
 
-  async beginWebhookEvent(provider: 'stripe', eventId: string, type: string, createdAt?: string | null) {
+  async beginWebhookEvent(provider: 'stripe' | 'stripe_connect', eventId: string, type: string, createdAt?: string | null) {
     const ins = await this.db
       .from('webhook_events')
       .upsert({ provider, external_event_id: eventId, event_type: type, event_created_at: createdAt ?? null }, { onConflict: 'provider,external_event_id', ignoreDuplicates: true })
@@ -70,7 +70,7 @@ export class SupabaseRepo implements Repo {
     return 'retry' as const;
   }
 
-  async finishWebhookEvent(provider: 'stripe', eventId: string, status: 'processed' | 'failed' | 'ignored', error?: string) {
+  async finishWebhookEvent(provider: 'stripe' | 'stripe_connect', eventId: string, status: 'processed' | 'failed' | 'ignored', error?: string) {
     must(
       await this.db
         .from('webhook_events')
@@ -144,6 +144,11 @@ export class SupabaseRepo implements Repo {
   async getSettings() {
     const row = maybe<ProgramSettings>(await this.db.from('program_settings').select('*').maybeSingle(), 'settings');
     return { ...DEFAULT_SETTINGS, ...(row ?? {}) };
+  }
+
+  async listApprovedDomains() {
+    const rows = must<{ domain: string }[]>(await this.db.from('approved_domains').select('domain'), 'approved domains');
+    return rows.map((r) => r.domain);
   }
 
   // ---------------------------------------------------------------- identity
@@ -396,6 +401,28 @@ export class SupabaseRepo implements Repo {
     const ids = [...new Set(items.map((i) => i.commission_id))];
     if (!ids.length) return [];
     return must<Commission[]>(await this.db.from('commissions').select('*').in('id', ids), 'payout commissions');
+  }
+
+  // ---------------------------------------------------------------- delivery tokens / connect
+  async createDeliveryToken(orderId: string, tokenHash: string, expiresAt: string) {
+    must(await this.db.from('delivery_access_tokens').insert({ order_id: orderId, token_hash: tokenHash, expires_at: expiresAt }), 'delivery token');
+  }
+  async findDeliveryToken(tokenHash: string) {
+    return maybe<{ order_id: string; expires_at: string }>(
+      await this.db.from('delivery_access_tokens').select('order_id, expires_at').eq('token_hash', tokenHash).gt('expires_at', new Date().toISOString()).maybeSingle(),
+      'find delivery token',
+    );
+  }
+  async getAffiliateByConnectAccount(accountId: string) {
+    return maybe<Affiliate>(await this.db.from('affiliates').select('*').eq('stripe_connect_account_id', accountId).maybeSingle(), 'affiliate by connect');
+  }
+  async markBankPayout(affiliateId: string, bankPayoutId: string, paidAt: string, before: string) {
+    const rows = must<{ id: string }[]>(
+      await this.db.from('payouts').update({ bank_payout_id: bankPayoutId, bank_paid_at: paidAt })
+        .eq('affiliate_id', affiliateId).eq('method', 'stripe_connect').eq('status', 'paid').is('bank_paid_at', null).lte('paid_at', before).select('id'),
+      'mark bank payout',
+    );
+    return rows.length;
   }
 
   // ---------------------------------------------------------------- ops

@@ -157,7 +157,7 @@ export default function AdminPayouts() {
                     <td className="font-mono text-xs text-sky">{p.affiliates?.public_id}</td>
                     <td className="font-semibold">{formatMoney(p.amount_cents, p.currency)}</td>
                     <td>{p.method === 'stripe_connect' ? 'Stripe' : 'Manual'}{p.method === 'manual' && p.status === 'processing' && <div className="text-xs text-mist">{affs.get(p.affiliate_id)?.payout_email}</div>}</td>
-                    <td><StatusBadge status={p.status} />{p.failure_reason && <div className="max-w-xs text-xs text-mist">{p.failure_reason}</div>}</td>
+                    <td><StatusBadge status={p.status} />{p.status === 'paid' && p.method === 'stripe_connect' && <div className="text-xs text-mist">{p.bank_paid_at ? `bank deposit ${formatDate(p.bank_paid_at)}` : 'bank deposit pending'}</div>}{p.failure_reason && <div className="max-w-xs text-xs text-mist">{p.failure_reason}</div>}</td>
                     <td className="font-mono text-xs">{p.stripe_transfer_id ?? p.external_reference ?? '—'}{p.paid_at && <div className="font-sans text-mist">{formatDate(p.paid_at)}</div>}</td>
                     <td className="space-x-2 whitespace-nowrap">
                       {p.status === 'processing' && p.method === 'manual' && <button className="text-sm underline" disabled={busy !== null} onClick={() => void markPaid(p)}>Mark paid</button>}

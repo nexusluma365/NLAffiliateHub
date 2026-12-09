@@ -33,7 +33,7 @@ describe('Test C — referral link tracking', () => {
     expect(loc.origin + loc.pathname).toBe(`${APP}/offer/smart-credit`);
     expect(loc.searchParams.get('utm_source')).toBe('youtube');
     expect(loc.searchParams.get('evil')).toBeNull();
-    expect(loc.searchParams.get('nlc')).toBe(repo.clicks[0].id);
+    expect(loc.searchParams.get('nlc')).toMatch(new RegExp(`^${repo.clicks[0].id}\\.[A-Za-z0-9_-]{22}$`)); // signed click id
     expect(r.setCookie).toMatch(/^nl_vid=[A-Za-z0-9_-]{24}; Max-Age=\d+; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
     expect(repo.clicks).toHaveLength(1);
     expect(repo.clicks[0]).toMatchObject({ eligible: true, is_unique: true, device: 'mobile' });
@@ -107,10 +107,10 @@ describe('Test C — checkout attribution is resolved on the server', () => {
   it('falls back to the click id on the sales page when the cookie is missing', async () => {
     const { deps, repo, stripe, publicId, affiliate } = await promoting();
     const go = await handleGo(deps, goRequest(`/go/smart-credit?ref=${publicId}`));
-    const clickId = new URL(go.location).searchParams.get('nlc')!;
-    await createCheckoutSession(deps, { slug: 'smart-credit', clickId }, { clientKey: 'k', cookieHeader: null });
+    const signed = new URL(go.location).searchParams.get('nlc')!;
+    await createCheckoutSession(deps, { slug: 'smart-credit', clickId: signed }, { clientKey: 'k', cookieHeader: null });
     expect(stripe.params[0].metadata!.affiliate_id).toBe(affiliate.id);
-    expect([...repo.checkouts.values()][0].click_id).toBe(clickId);
+    expect([...repo.checkouts.values()][0].click_id).toBe(signed.split('.')[0]);
   });
 
   it('an organic visitor checks out through the same flow with no affiliate', async () => {

@@ -19,6 +19,8 @@ export interface Product {
   commission_value: number;
   commission_display: string;
   sales_page_url: string | null;
+  /** Optional external thank-you page; customers are redirected there (with a short-lived access token) after payment. */
+  thank_you_page_url?: string | null;
   checkout_configuration_id: string | null;
   image_url: string | null;
   status: ProductStatus;
@@ -93,6 +95,8 @@ export interface ProgramSettings {
   max_products_per_affiliate: number;
   payout_minimum_cents: number;
   require_commission_review: boolean;
+  /** Send Stripe Connect transfers automatically from the hourly job once balances are payable. */
+  auto_payouts: boolean;
 }
 
 export interface Customer {
@@ -255,6 +259,8 @@ export interface Payout {
   created_by: string | null;
   created_at?: string;
   paid_at: string | null;
+  bank_payout_id?: string | null;
+  bank_paid_at?: string | null;
 }
 
 export interface PayableBalance {
@@ -328,8 +334,8 @@ export class SelectionLimitError extends Error {
 
 export interface Repo {
   // idempotency
-  beginWebhookEvent(provider: 'stripe', eventId: string, type: string, createdAt?: string | null): Promise<'new' | 'retry' | 'already_processed'>;
-  finishWebhookEvent(provider: 'stripe', eventId: string, status: 'processed' | 'failed' | 'ignored', error?: string): Promise<void>;
+  beginWebhookEvent(provider: 'stripe' | 'stripe_connect', eventId: string, type: string, createdAt?: string | null): Promise<'new' | 'retry' | 'already_processed'>;
+  finishWebhookEvent(provider: 'stripe' | 'stripe_connect', eventId: string, status: 'processed' | 'failed' | 'ignored', error?: string): Promise<void>;
 
   // catalog
   getProductById(id: string): Promise<Product | null>;
@@ -341,6 +347,8 @@ export interface Repo {
   insertAsset(asset: Omit<ProductAsset, 'id'>): Promise<ProductAsset>;
   setProductStatus(id: string, status: ProductStatus): Promise<void>;
   getSettings(): Promise<ProgramSettings>;
+  /** Admin-approved hosts for external sales and thank-you pages. */
+  listApprovedDomains(): Promise<string[]>;
 
   // identity
   getProfileByAuthUser(authUserId: string): Promise<Profile | null>;
@@ -410,6 +418,14 @@ export interface Repo {
   failPayout(payoutId: string, reason: string, canceled?: boolean): Promise<boolean>;
   getPayout(id: string): Promise<Payout | null>;
   listPayoutCommissions(payoutId: string): Promise<Commission[]>;
+
+  // secure delivery after a verified payment (thank-you pages)
+  createDeliveryToken(orderId: string, tokenHash: string, expiresAt: string): Promise<void>;
+  /** Order id for an unexpired token hash, or null. */
+  findDeliveryToken(tokenHash: string): Promise<{ order_id: string; expires_at: string } | null>;
+  getAffiliateByConnectAccount(accountId: string): Promise<Affiliate | null>;
+  /** Marks transferred (paid) Stripe payouts of this affiliate, transferred on or before `before`, as deposited to the bank. */
+  markBankPayout(affiliateId: string, bankPayoutId: string, paidAt: string, before: string): Promise<number>;
 
   // ops
   setSyncState(key: string, status: 'ok' | 'error', error?: string): Promise<void>;

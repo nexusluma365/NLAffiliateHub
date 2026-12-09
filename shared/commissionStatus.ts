@@ -9,8 +9,8 @@ export type CommissionUiStatus = 'pending' | 'approved' | 'scheduled' | 'paid' |
 
 export const COMMISSION_STATUS_LABELS: Record<CommissionUiStatus, string> = {
   pending: 'Pending — inside the refund holding period',
-  approved: 'Approved — available for the next payout',
-  scheduled: 'Scheduled — payout processing',
-  paid: 'Paid — payout sent',
+  approved: 'Approved — payable in the next payout run',
+  scheduled: 'Transfer initiated — payout processing',
+  paid: 'Transferred — sent to your payout account',
   reversed: 'Reversed — refund or chargeback',
 };

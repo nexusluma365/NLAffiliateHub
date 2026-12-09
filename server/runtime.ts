@@ -15,7 +15,7 @@ export function runtime(): { env: Env; deps: Deps } {
   const logger = createLogger({ service: 'nexus-luma' }, env.LOG_LEVEL);
   const deps: Deps = {
     repo: new SupabaseRepo(createServiceClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)),
-    stripe: createStripeGateway(env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET),
+    stripe: createStripeGateway(env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_CONNECT_WEBHOOK_SECRET),
     storage: new R2Storage({
       accountId: env.R2_ACCOUNT_ID,
       endpoint: env.R2_ENDPOINT,

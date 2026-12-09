@@ -38,6 +38,9 @@ export class FakeStripe implements StripeGateway {
   constructEvent(): Stripe.Event {
     throw new Error('not used in unit tests');
   }
+  constructConnectEvent(): Stripe.Event {
+    throw new Error('not used in unit tests');
+  }
   async ping() {}
   async getPaymentDetails(pi: string) {
     return this.paymentDetails.get(pi) ?? { chargeId: `ch_${pi}`, feeCents: 311, netCents: null };
@@ -45,8 +48,16 @@ export class FakeStripe implements StripeGateway {
   async findSessionByPaymentIntent(pi: string) {
     return this.sessionsByPaymentIntent.get(pi) ?? null;
   }
+  /** Sessions Stripe would return from checkout.sessions.retrieve (tests register them here). */
+  retrievable = new Map<string, Stripe.Checkout.Session>();
+  async retrieveCheckoutSession(id: string) {
+    const s = this.retrievable.get(id);
+    if (!s) throw new Error('No such checkout.session');
+    return s;
+  }
+  availableCents = 100_000;
   async getBalance() {
-    return { available: [{ amount: 100_000, currency: 'usd' }], pending: [{ amount: 5_000, currency: 'usd' }] };
+    return { available: [{ amount: this.availableCents, currency: 'usd' }], pending: [{ amount: 5_000, currency: 'usd' }] };
   }
   async createExpressAccount(input: { email: string; country: string; affiliateId: string }) {
     const id = `acct_${input.affiliateId.slice(0, 8)}`;

@@ -136,7 +136,15 @@ export default function Payouts() {
                     <td className="whitespace-nowrap text-mist">{formatDate(p.created_at)}</td>
                     <td className="font-semibold">{formatMoney(p.amount_cents, p.currency)}</td>
                     <td>{p.method === 'stripe_connect' ? 'Stripe' : 'Manual'}</td>
-                    <td><StatusBadge status={p.status} />{p.failure_reason && p.status !== 'paid' && <span className="block text-xs text-mist">{p.status === 'failed' ? 'Retried automatically' : p.failure_reason}</span>}</td>
+                    <td>
+                      <StatusBadge status={p.status === 'processing' ? 'processing' : p.status} />
+                      <span className="block text-xs text-mist">
+                        {p.status === 'processing' ? 'Transfer initiated'
+                          : p.status === 'paid' && p.method === 'stripe_connect' ? (p.bank_paid_at ? `Deposited to your bank ${formatDate(p.bank_paid_at)}` : 'Transferred to your Stripe account — bank deposit pending')
+                          : p.status === 'paid' ? 'Paid to your payout email'
+                          : p.status === 'failed' ? 'Balance returned; retried automatically' : p.failure_reason ?? ''}
+                      </span>
+                    </td>
                     <td className="font-mono text-xs">{p.stripe_transfer_id ?? p.external_reference ?? '—'}</td>
                     <td className="whitespace-nowrap text-mist">{formatDate(p.paid_at)}</td>
                   </tr>

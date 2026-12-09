@@ -39,8 +39,21 @@ function payoutMethodFor(deps: Deps, a: Affiliate): { method: 'stripe_connect' |
 }
 
 /** Creates payouts for every affiliate (or one) whose payable balance meets the minimum. */
-export async function runPayouts(deps: Deps, actorAuthId: string | null, opts: { affiliateId?: string } = {}): Promise<PayoutRunResult[]> {
+export async function runPayouts(deps: Deps, actorAuthId: string | null, opts: { affiliateId?: string; connectOnly?: boolean } = {}): Promise<PayoutRunResult[]> {
   const settings = await deps.repo.getSettings();
+  // Transfers are paid from the platform's AVAILABLE Stripe balance; check it before sending anything.
+  const balance: { cents: number | null } = { cents: null };
+  const availableFor = async (currency: string): Promise<number> => {
+    if (balance.cents === null) {
+      try {
+        balance.cents = (await deps.stripe.getBalance()).available.filter((b) => b.currency === currency).reduce((a, b) => a + b.amount, 0);
+      } catch (err) {
+        deps.logger.warn('stripe balance unavailable', { err });
+        balance.cents = 0;
+      }
+    }
+    return balance.cents;
+  };
   const balances = (await deps.repo.listPayableBalances())
     .filter((b) => !opts.affiliateId || b.affiliate_id === opts.affiliateId)
     .filter((b) => b.available_cents > 0);
@@ -56,7 +69,12 @@ export async function runPayouts(deps: Deps, actorAuthId: string | null, opts: {
     }
     const m = payoutMethodFor(deps, affiliate);
     if ('skip' in m) {
-      results.push({ ...base, outcome: 'skipped', reason: m.skip });
+      if (!opts.connectOnly) results.push({ ...base, outcome: 'skipped', reason: m.skip });
+      continue;
+    }
+    if (opts.connectOnly && m.method !== 'stripe_connect') continue;
+    if (m.method === 'stripe_connect' && (await availableFor(b.currency)) < b.available_cents) {
+      results.push({ ...base, outcome: 'skipped', reason: 'Insufficient available Stripe balance; retried on the next run once funds settle.' });
       continue;
     }
     if (m.method === 'stripe_connect') {
@@ -85,7 +103,9 @@ export async function runPayouts(deps: Deps, actorAuthId: string | null, opts: {
       results.push({ ...base, amountCents: payout.amount_cents, outcome: 'awaiting_manual_payment', payoutId: payout.id, payoutEmail: affiliate.payout_email! });
       continue;
     }
-    results.push(await sendConnectTransfer(deps, affiliate, payout));
+    const r = await sendConnectTransfer(deps, affiliate, payout);
+    if (r.outcome === 'paid' && balance.cents !== null) balance.cents -= payout.amount_cents;
+    results.push(r);
   }
   return results;
 }
@@ -195,4 +215,14 @@ export async function connectDashboardLink(deps: Deps, user: AuthUser) {
   const { affiliate } = await requireAffiliate(deps, user);
   if (!affiliate.stripe_connect_account_id) throw new AppError(409, 'not_connected', 'Set up Stripe payouts first.');
   return deps.stripe.createDashboardLink(affiliate.stripe_connect_account_id);
+}
+
+/** Hourly: send Stripe Connect transfers for payable balances when automatic payouts are on. */
+export async function runAutomaticPayouts(deps: Deps): Promise<PayoutRunResult[]> {
+  if (!deps.config.connectEnabled) return [];
+  const settings = await deps.repo.getSettings();
+  if (!settings.auto_payouts) return [];
+  const results = await runPayouts(deps, null, { connectOnly: true });
+  if (results.length) deps.logger.info('automatic payouts', { results: results.map((r) => ({ a: r.publicId, outcome: r.outcome, cents: r.amountCents })) });
+  return results;
 }

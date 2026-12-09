@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import type Stripe from 'stripe';
 import { checkoutRequestSchema } from '../../shared/schemas';
-import { readVisitorCookie, sanitizeClickId } from '../../shared/referral';
+import { defaultSalesPageUrl, readVisitorCookie } from '../../shared/referral';
+import { isApprovedUrl } from '../../shared/urls';
+import { approvedHosts } from './domains';
+import { isBot, verifyClickParam } from './tracking';
 import type { Deps } from '../deps';
 import { baseUrl } from '../deps';
 import { AppError, ProviderError, badRequest, notFound, tooManyRequests } from '../errors';
@@ -40,7 +43,8 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
 
   // Attribution: last eligible click for THIS product from this browser (cookie) or the click id on the sales page.
   const visitorId = readVisitorCookie(ctx.cookieHeader);
-  const clickId = sanitizeClickId(parsed.data.clickId);
+  // Only click ids signed by /go are accepted; the click is then re-validated against the database.
+  const clickId = parsed.data.clickId ? verifyClickParam(parsed.data.clickId, deps.config.ipHashSecret) : null;
   const referral = visitorId || clickId ? await deps.repo.resolveReferral(product.id, visitorId, clickId) : null;
 
   // Duplicate-submission protection: the same Buy press (requestId) from the same client always maps to one
@@ -76,8 +80,9 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
     customer_creation: 'always',
     ...(email ? { customer_email: email } : {}),
     client_reference_id: checkout.id,
-    success_url: `${base}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${base}/checkout/cancel?product=${encodeURIComponent(product.slug)}`,
+    // Stripe returns here; the server verifies the session before sending the buyer to the thank-you page.
+    success_url: `${base}/api/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: await cancelUrl(deps, product),
     metadata: {
       checkout_id: checkout.id,
       product_id: product.id,
@@ -139,4 +144,53 @@ async function resolveLineItem(deps: Deps, product: Product): Promise<Stripe.Che
       },
     },
   };
+}
+
+/** Where "back" on Stripe Checkout goes: the product's approved sales page, or the hosted cancel page. */
+async function cancelUrl(deps: Deps, product: Product): Promise<string> {
+  if (product.sales_page_url && isApprovedUrl(product.sales_page_url, await approvedHosts(deps))) {
+    const u = new URL(product.sales_page_url);
+    u.searchParams.set('nl_checkout', 'canceled');
+    return u.toString();
+  }
+  return `${baseUrl(deps)}/checkout/cancel?product=${encodeURIComponent(product.slug)}`;
+}
+
+export interface BuyRequest {
+  slug: string;
+  url: string;
+  method: string;
+  headers: Headers;
+  clientKey: string;
+}
+
+/**
+ * GET /buy/<slug>?nlc=<signed click id> — the Buy Now link for any sales page, including external domains.
+ * A plain top-level navigation: no cross-site cookies, CORS or credentials are needed. The server resolves
+ * the product, price, commission and referral itself and redirects (303) to Stripe Checkout. Prices or
+ * commission values in the URL are ignored. On any problem the buyer is sent back to a safe page.
+ */
+export async function buyRedirect(deps: Deps, req: BuyRequest): Promise<string> {
+  const base = baseUrl(deps);
+  const url = new URL(req.url);
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(req.slug) || req.slug.length > 80) return `${base}/marketplace`;
+  // Link-preview bots and prefetches must never create checkout sessions.
+  if (isBot(req.method, req.headers)) return defaultSalesPageUrl(base, req.slug);
+  const nlc = url.searchParams.get('nlc') ?? undefined;
+  const email = url.searchParams.get('email') ?? undefined;
+  // One session per buyer press: repeated clicks within the same 2-minute window reuse the same checkout.
+  const bucket = Math.floor(Date.now() / 120_000);
+  const requestId = createHash('sha256').update([req.clientKey, req.slug, nlc ?? '', bucket].join('|')).digest('base64url').slice(0, 32);
+  try {
+    const { url: stripeUrl } = await createCheckoutSession(
+      deps,
+      { slug: req.slug, requestId, ...(nlc && /^[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{10,40}$/.test(nlc) ? { clickId: nlc } : {}), ...(email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? { email } : {}) },
+      { clientKey: req.clientKey, cookieHeader: req.headers.get('cookie') },
+    );
+    return stripeUrl;
+  } catch (err) {
+    deps.logger.warn('buy redirect failed', { slug: req.slug, err });
+    const code = err instanceof AppError ? err.code : 'unavailable';
+    return `${base}/checkout/unavailable?product=${encodeURIComponent(req.slug)}&reason=${encodeURIComponent(code)}`;
+  }
 }

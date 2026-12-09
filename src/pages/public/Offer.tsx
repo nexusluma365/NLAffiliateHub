@@ -19,7 +19,7 @@ export default function Offer() {
   const [params] = useSearchParams();
   const clickId = (() => {
     const v = params.get('nlc');
-    return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null;
+    return v && /^[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{10,40}$/.test(v) ? v : null; // signed by /go
   })();
   const [p, setP] = useState<ProductRow | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);

@@ -3,6 +3,8 @@
 //   <APP_BASE_URL>/go/<product-slug>?ref=<NL-AF-000123>
 // and is recorded by netlify/functions/go.ts.
 import { buildTrackingLink } from '../../shared/referral';
+import { isApprovedUrl } from '../../shared/urls';
+import { approvedHosts } from './domains';
 import type { Deps } from '../deps';
 import { baseUrl, nowOf } from '../deps';
 import { AppError, forbidden, notFound } from '../errors';
@@ -99,20 +101,11 @@ export async function setAffiliateStatus(deps: Deps, actorAuthId: string, affili
   return { status: affiliate.status };
 }
 
-export function productIsPromotable(deps: Deps, product: Product): { ok: true } | { ok: false; reason: string } {
+export async function productIsPromotable(deps: Deps, product: Product): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (product.status !== 'published') return { ok: false, reason: 'This product is not currently available for promotion.' };
   if (product.is_sample) return { ok: false, reason: 'Sample listings cannot be promoted.' };
-  if (product.sales_page_url) {
-    let url: URL;
-    try {
-      url = new URL(product.sales_page_url);
-    } catch {
-      return { ok: false, reason: 'The sales page URL is invalid.' };
-    }
-    if (url.protocol !== 'https:' && url.hostname !== 'localhost') return { ok: false, reason: 'The sales page must use https.' };
-    if (!deps.config.salesPageHosts.includes(url.hostname.toLowerCase())) {
-      return { ok: false, reason: 'The sales page is not on an allowed domain (APP_BASE_URL or SALES_PAGE_HOSTS).' };
-    }
+  if (product.sales_page_url && !isApprovedUrl(product.sales_page_url, await approvedHosts(deps))) {
+    return { ok: false, reason: 'The sales page must be an https URL on an approved domain (Admin → Settings → Approved domains).' };
   }
   return { ok: true };
 }
@@ -125,7 +118,7 @@ async function selectProduct(deps: Deps, affiliate: Affiliate, productId: string
   if (affiliate.status !== 'active') throw forbidden('Your affiliate account is not active yet.');
   const product = await deps.repo.getProductById(productId);
   if (!product) throw notFound('Product not found.');
-  const check = productIsPromotable(deps, product);
+  const check = await productIsPromotable(deps, product);
   if (!check.ok) throw new AppError(409, 'not_promotable', check.reason);
   try {
     return await deps.repo.selectProduct(affiliate.id, product.id, trackingLinkFor(deps, affiliate, product), replaceProductId ?? null);

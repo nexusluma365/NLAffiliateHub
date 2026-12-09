@@ -21,6 +21,7 @@ for f in "$ROOT"/supabase/migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
 "${PSQL[@]}" -c "select count(*) as sample_products from public.products where is_sample"
 "${PSQL[@]}" -f "$ROOT/supabase/tests/rls_test.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/tests/ledger_test.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/tests/external_test.sql"
 
 # --- Concurrency: the two-product limit and single in-flight payout hold under parallel requests ---
 "${PSQL[@]}" -c "insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000e1', 'eve@example.com', '{\"signup_type\":\"affiliate\"}'); update public.affiliates set status = 'active' where user_id = (select id from public.profiles where email = 'eve@example.com');"

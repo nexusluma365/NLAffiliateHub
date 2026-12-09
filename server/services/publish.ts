@@ -6,9 +6,10 @@ import { baseUrl } from '../deps';
 import { notFound } from '../errors';
 import type { Product } from '../repo/types';
 import { productIsPromotable } from './affiliates';
+import { isApprovedDestination } from './domains';
 
 export interface Check {
-  key: 'required_fields' | 'license' | 'checkout' | 'tracking' | 'deliverables' | 'not_sample';
+  key: 'required_fields' | 'license' | 'checkout' | 'tracking' | 'thank_you_page' | 'deliverables' | 'not_sample';
   ok: boolean;
   message: string;
 }
@@ -62,6 +63,16 @@ export async function validateForPublish(deps: Deps, productId: string): Promise
   // 4. Affiliate tracking configuration
   checks.push(await checkTracking(deps, product));
 
+  // 4b. Thank-you page (optional): must be an https URL on an approved domain
+  if (product.thank_you_page_url) {
+    const ok = await isApprovedDestination(deps, product.thank_you_page_url);
+    checks.push({ key: 'thank_you_page', ok, message: ok
+      ? `After payment, customers are sent to ${product.thank_you_page_url} with a secure download link.`
+      : 'The thank-you page must be an https URL on an approved domain (Admin → Settings → Approved domains).' });
+  } else {
+    checks.push({ key: 'thank_you_page', ok: true, message: 'No external thank-you page: customers use the hosted thank-you and download page.' });
+  }
+
   // 5. Deliverable files exist in private storage
   const deliverables = await deps.repo.listAssets(product.id, 'deliverable');
   let deliverablesOk = deliverables.length > 0;
@@ -109,7 +120,7 @@ async function checkCheckout(deps: Deps, product: Product): Promise<Check> {
 }
 
 async function checkTracking(deps: Deps, product: Product): Promise<Check> {
-  const promotable = productIsPromotable(deps, { ...product, status: 'published', is_sample: false });
+  const promotable = await productIsPromotable(deps, { ...product, status: 'published', is_sample: false });
   if (!promotable.ok) return { key: 'tracking', ok: false, message: promotable.reason };
   const commission = estimateCommissionCents(product.price_cents, product.commission_type, product.commission_value);
   if (commission <= 0) return { key: 'tracking', ok: false, message: 'Set a commission greater than zero.' };

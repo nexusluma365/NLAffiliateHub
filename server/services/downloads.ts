@@ -4,6 +4,7 @@ import type { Deps } from '../deps';
 import { baseUrl, nowOf } from '../deps';
 import { AppError, badRequest, notFound, tooManyRequests } from '../errors';
 import type { Entitlement, Order } from '../repo/types';
+import { orderForAccessToken } from './delivery';
 import { generateAccessToken, tokenMatches } from './tokens';
 import { raiseAlert } from './notify';
 
@@ -22,13 +23,17 @@ export const SESSION_ACCESS_WINDOW_MS = 24 * 3600_000;
  *  - a signed-in customer account linked to the order's customer record.
  * Never by order id alone. Unknown and unauthorized both return 404 so order ids cannot be probed.
  */
-export async function authorizeDownload(deps: Deps, input: { orderId: string; token?: string; sessionId?: string; authUserId?: string | null }): Promise<DownloadAccess> {
-  const order = await deps.repo.getOrder(input.orderId);
+export async function authorizeDownload(deps: Deps, input: { orderId?: string; token?: string; sessionId?: string; accessToken?: string; authUserId?: string | null }): Promise<DownloadAccess> {
+  // A post-payment access token identifies its order by itself.
+  const viaAccess = input.accessToken ? await orderForAccessToken(deps, input.accessToken) : null;
+  if (input.accessToken && !viaAccess) throw notFound('This download link has expired. Use the link in your purchase email, or request a new one.');
+  if (viaAccess && input.orderId && input.orderId !== viaAccess.id) throw notFound('Download not found.');
+  const order = viaAccess ?? (input.orderId ? await deps.repo.getOrder(input.orderId) : null);
   const entitlement = order ? await deps.repo.getEntitlementByOrder(order.id) : null;
   if (!order || !entitlement) throw notFound('Download not found.');
 
-  let allowed = false;
-  if (input.token) allowed = tokenMatches(input.token, entitlement.access_token_hash);
+  let allowed = Boolean(viaAccess);
+  if (!allowed && input.token) allowed = tokenMatches(input.token, entitlement.access_token_hash);
   if (!allowed && input.sessionId && input.sessionId === order.stripe_checkout_session_id) {
     const paidAt = Date.parse(order.paid_at ?? order.created_at ?? '');
     allowed = Number.isFinite(paidAt) && nowOf(deps).getTime() - paidAt < SESSION_ACCESS_WINDOW_MS;

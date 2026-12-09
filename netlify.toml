@@ -60,3 +60,11 @@
   for = "/admin"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow"
+
+# Embed script for external sales / thank-you pages (loaded cross-origin via <script src>).
+[[headers]]
+  for = "/embed/*"
+  [headers.values]
+    Cache-Control = "public, max-age=300"
+    Access-Control-Allow-Origin = "*"
+    Content-Type = "application/javascript; charset=utf-8"

@@ -100,7 +100,11 @@ Optionally, you can create a Stripe Product with a one-time Price and paste its 
 1. Stripe → **Connect** → Get started. Choose **Platform or marketplace** and **Express** accounts. Complete the platform profile, including your branding and support email.
 2. Set `STRIPE_CONNECT_ENABLED=true` (and `STRIPE_CONNECT_COUNTRY`, default `US`), then redeploy.
 3. Affiliates open **Dashboard → Payouts → Set up Stripe payouts**. Stripe collects their identity and bank details; you never see them.
-4. To pay affiliates, go to **Admin → Payouts → Run payouts**. Transfers come from your Stripe **available** balance, so keep enough funds available. Card payments become available after Stripe's payout delay.
+4. To pay affiliates, go to **Admin → Payouts → Run payouts**, or leave **Automatic Stripe payouts** on (Admin → Settings) and the hourly job pays approved balances.
+5. **Bank-deposit tracking (recommended):** Developers → Webhooks → **Add endpoint** → choose **Events on Connected accounts**.
+   - URL: `https://<site>/api/webhooks/stripe-connect`
+   - Events: `account.updated`, `payout.paid`, `payout.failed`
+   - Copy the signing secret into `STRIPE_CONNECT_WEBHOOK_SECRET`. Transfers come from your Stripe **available** balance, so keep enough funds available. Card payments become available after Stripe's payout delay.
 
 Without Connect, affiliates enter a PayPal (or other) payout email. You pay them yourself, then click **Mark paid** and enter the reference. Stripe Connect has per-account and per-payout fees; see Stripe's pricing page.
 

@@ -15,7 +15,7 @@ No live Stripe, Supabase project, R2 bucket, Resend domain or Netlify site was a
 ```bash
 npm ci
 npm run typecheck   # browser and server TypeScript (strict)
-npm test            # 110 Vitest tests
+npm test            # 126 Vitest tests
 npm run test:db     # every migration + RLS/ledger/concurrency tests on a throwaway local PostgreSQL 15+
 npm run build       # production build + prerendered SEO heads
 VITE_SUPABASE_URL=http://supabase.test VITE_SUPABASE_ANON_KEY=test npx vite build && CHROME_PATH=… npm run test:ui
@@ -29,11 +29,11 @@ npm run preflight   # with your production env loaded: checks variables without 
 | Dependency install (`npm ci` in a clean copy) | Automated, real | Passed; see the delivery note |
 | `npm run typecheck` (browser + server, `strict`, `noUnusedLocals`/`noUnusedParameters`) | Automated, real | **Passed**, 0 errors |
 | Linting | — | No ESLint configuration exists in the project. TypeScript strict mode plus the unused-code checks act as the static gate. ESLint was not added, to avoid introducing new tooling. |
-| `npm test` (8 files, **110 tests**) | Automated, simulated | **110 / 110 passed** |
-| `npm run test:db`: all 6 migrations on a fresh PostgreSQL, then `rls_test.sql`, `ledger_test.sql` and the concurrency script | Automated, **real PostgreSQL** | **Passed**: all RLS tests, all ledger tests, all concurrency tests |
+| `npm test` (9 files, **126 tests**) | Automated, simulated | **126 / 126 passed** |
+| `npm run test:db`: all 6 migrations on a fresh PostgreSQL, then `rls_test.sql`, `ledger_test.sql`, `external_test.sql` and the concurrency script | Automated, **real PostgreSQL** | **Passed**: all RLS tests, all ledger tests, all concurrency tests |
 | `npm run build` (Vite production bundle + prerendered heads) | Automated, real | **Passed** |
 | Bundle secret scan: `dist/assets` searched for service-role, Stripe, R2 and Resend key names, `sk_` / `whsec_` values, and server-only function names | Automated, real | **Passed**: none found |
-| `npm run test:ui`: 27 routes × 375/768/1024/1440 px in real Chrome with fixture data | Automated, real browser, fixture data | **Passed**: no horizontal overflow, no console errors |
+| `npm run test:ui`: 30 routes × 375/768/1024/1440 px in real Chrome with fixture data | Automated, real browser, fixture data | **Passed**: no horizontal overflow, no console errors |
 | Live acceptance test (HANDOFF §8) | Live | **Not run: needs your credentials** |
 
 ## Required scenarios and where they are covered
@@ -142,6 +142,21 @@ npm run preflight   # with your production env loaded: checks variables without 
 |---|---|---|
 | Clean install, typecheck, unit tests, real-Postgres tests, production build, bundle secret scan, responsive UI | Above | Real |
 | Netlify function routing (`/go/*`, `/api/*`) and scheduled functions | HANDOFF §7 | **Live: not run** (requires a Netlify deploy) |
+
+### External sales pages, Buy Now, thank-you delivery (`tests/external.test.ts`, `supabase/tests/external_test.sql`)
+
+| Check | Type |
+|---|---|
+| Only exact, approved https hosts are used for redirects (no open redirects, no `host.evil.io` tricks) | Simulated |
+| Click ids must carry a valid HMAC signature; forged or unsigned ids give no credit | Simulated |
+| Affiliate link → external sales page keeps a signed click id; Buy Now charges the database price, ignores price/commission in the URL, and credits the affiliate | Simulated |
+| Double Buy Now press reuses one Stripe session; bots never create sessions; drafts go to a safe "unavailable" page | Simulated |
+| Returning from Stripe **before** the webhook fulfils once, records the $48.50 commission, sends the buyer to the approved thank-you page with an access token; the late webhook and a refresh change nothing | Simulated |
+| Access tokens expire after 24 hours, can't be guessed, and can't unlock other orders; unpaid sessions never get a token | Simulated |
+| Publish blocks unapproved sales or thank-you domains | Simulated |
+| Automatic Connect payouts: only after the holding period, once, only when the available balance covers them, and the on/off switch is respected | Simulated |
+| Connect `payout.paid` webhook marks "deposited to bank" exactly once; `account.updated` disables a restricted account | Simulated |
+| https-only thank-you URLs; affiliates and anonymous visitors can't read or add approved domains or read delivery tokens | Real Postgres |
 
 ## Known limitations
 

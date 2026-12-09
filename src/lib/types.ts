@@ -14,6 +14,7 @@ export interface ProductRow {
   commission_value: number;
   commission_display: string;
   sales_page_url: string | null;
+  thank_you_page_url: string | null;
   checkout_configuration_id: string | null;
   image_url: string | null;
   status: 'draft' | 'ready_for_review' | 'published' | 'archived';
@@ -105,6 +106,8 @@ export interface PayoutRow {
   failure_reason: string | null;
   created_at: string;
   paid_at: string | null;
+  bank_payout_id?: string | null;
+  bank_paid_at?: string | null;
 }
 
 export interface ProgramSettings {
@@ -113,6 +116,7 @@ export interface ProgramSettings {
   max_products_per_affiliate: number;
   payout_minimum_cents: number;
   require_commission_review: boolean;
+  auto_payouts: boolean;
 }
 
 /** Result of the affiliate_dashboard_stats() database function. */

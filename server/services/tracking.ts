@@ -9,11 +9,35 @@
 //     drop the cookie. Both are resolved and validated on the server at checkout.
 //   - Bots, link-preview crawlers and prefetches are redirected but never recorded.
 //   - The redirect ALWAYS happens, even if recording fails, so customers are never blocked.
-import { createHmac, randomBytes } from 'node:crypto';
-import { defaultSalesPageUrl, parsePublicId, readVisitorCookie, VISITOR_COOKIE } from '../../shared/referral';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { defaultSalesPageUrl, parsePublicId, readVisitorCookie, sanitizeClickId, VISITOR_COOKIE } from '../../shared/referral';
+import { isApprovedUrl } from '../../shared/urls';
 import type { Deps } from '../deps';
 import { baseUrl } from '../deps';
 import type { ClickInput } from '../repo/types';
+import { approvedHosts } from './domains';
+
+// Click ids travel to external sales pages as ?nlc=<uuid>.<signature>. The HMAC signature (keyed with the
+// server's tracking secret) proves the id was issued by /go, so it cannot be guessed or forged; the server
+// still validates every click against the database (exists, eligible, same product, inside the window).
+function clickSignature(clickId: string, secret: string): string {
+  return createHmac('sha256', `nlc:${secret}`).update(clickId).digest('base64url').slice(0, 22);
+}
+
+export function signClickId(clickId: string, secret: string): string {
+  return `${clickId}.${clickSignature(clickId, secret)}`;
+}
+
+/** Returns the click id from a signed ?nlc= value, or null if the format or signature is invalid. */
+export function verifyClickParam(input: unknown, secret: string): string | null {
+  if (typeof input !== 'string' || input.length > 120) return null;
+  const [id, sig] = input.trim().split('.');
+  const clickId = sanitizeClickId(id);
+  if (!clickId || !sig) return null;
+  const expected = Buffer.from(clickSignature(clickId, secret));
+  const given = Buffer.from(sig);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? clickId : null;
+}
 
 const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|facebot|embedly|quora link|outbrain|pinterest|vkshare|whatsapp|telegram|discord|skype|slack|bitlybot|headless|phantom|python-requests|curl\/|wget|go-http|java\/|okhttp|axios|node-fetch|lighthouse|pagespeed|monitor|uptime/i;
 const FORWARDED_PARAMS = /^(utm_(source|medium|campaign|term|content)|gclid|fbclid|msclkid|ttclid)$/;
@@ -80,16 +104,11 @@ function referrerHost(headers: Headers, ownHost: string): string | null {
   }
 }
 
-function destination(deps: Deps, salesPageUrl: string | null, slug: string, params: Record<string, string>, clickId: string | null): string {
-  let target: URL;
-  try {
-    target = new URL(salesPageUrl || defaultSalesPageUrl(baseUrl(deps), slug));
-    if (!deps.config.salesPageHosts.includes(target.hostname.toLowerCase())) target = new URL(defaultSalesPageUrl(baseUrl(deps), slug));
-  } catch {
-    target = new URL(defaultSalesPageUrl(baseUrl(deps), slug));
-  }
+function destination(deps: Deps, hosts: string[], salesPageUrl: string | null, slug: string, params: Record<string, string>, clickId: string | null): string {
+  const fallback = defaultSalesPageUrl(baseUrl(deps), slug);
+  const target = new URL(salesPageUrl && isApprovedUrl(salesPageUrl, hosts) ? salesPageUrl : fallback);
   for (const [k, v] of Object.entries(params)) target.searchParams.set(k, v);
-  if (clickId) target.searchParams.set('nlc', clickId);
+  if (clickId) target.searchParams.set('nlc', signClickId(clickId, deps.config.ipHashSecret));
   return target.toString();
 }
 
@@ -100,6 +119,7 @@ export async function handleGo(deps: Deps, req: GoRequest): Promise<GoResponse> 
   if (!SLUG_RE.test(slug) || slug.length > 80) return { location: marketplace, setCookie: null, recorded: false };
 
   const params = forwardedParams(url);
+  const hosts = await approvedHosts(deps);
   const publicId = parsePublicId(url.searchParams.get('ref'));
   const own = new URL(baseUrl(deps));
   const secure = own.protocol === 'https:';
@@ -108,7 +128,7 @@ export async function handleGo(deps: Deps, req: GoRequest): Promise<GoResponse> 
   if (!publicId || isBot(req.method, req.headers)) {
     const product = await deps.repo.getProductBySlug(slug).catch(() => null);
     if (!product || product.status !== 'published') return { location: marketplace, setCookie: null, recorded: false };
-    return { location: destination(deps, product.sales_page_url, product.slug, params, null), setCookie: null, recorded: false };
+    return { location: destination(deps, hosts, product.sales_page_url, product.slug, params, null), setCookie: null, recorded: false };
   }
 
   const existing = readVisitorCookie(req.headers.get('cookie'));
@@ -127,9 +147,9 @@ export async function handleGo(deps: Deps, req: GoRequest): Promise<GoResponse> 
     });
     if (!result) return { location: marketplace, setCookie, recorded: false };
     const clickId = result.eligible ? result.click_id : null;
-    return { location: destination(deps, result.sales_page_url, result.product_slug, params, clickId), setCookie, recorded: Boolean(result.click_id) };
+    return { location: destination(deps, hosts, result.sales_page_url, result.product_slug, params, clickId), setCookie, recorded: Boolean(result.click_id) };
   } catch (err) {
     deps.logger.error('referral click could not be recorded', { slug, err });
-    return { location: destination(deps, null, slug, params, null), setCookie, recorded: false };
+    return { location: destination(deps, hosts, null, slug, params, null), setCookie, recorded: false };
   }
 }

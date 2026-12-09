@@ -20,11 +20,15 @@ export interface StripeGateway {
   createCheckoutSession(params: Stripe.Checkout.SessionCreateParams, idempotencyKey?: string): Promise<{ id: string; url: string | null; expires_at?: number | null }>;
   retrievePrice(id: string): Promise<{ id: string; unit_amount: number | null; currency: string; active: boolean; type: string; product?: string | null }>;
   constructEvent(rawBody: string, signature: string): Stripe.Event;
+  /** Verifies events from the Connect ("connected accounts") webhook endpoint, which has its own secret. */
+  constructConnectEvent(rawBody: string, signature: string): Stripe.Event;
   ping(): Promise<void>;
   /** Charge, fee and net for a PaymentIntent (expands the latest charge's balance transaction). */
   getPaymentDetails(paymentIntentId: string): Promise<PaymentDetails>;
   /** The Checkout Session that created a PaymentIntent (used when events arrive out of order). */
   findSessionByPaymentIntent(paymentIntentId: string): Promise<Stripe.Checkout.Session | null>;
+  /** Authoritative server-side read of a Checkout Session (used when the buyer returns from Stripe). */
+  retrieveCheckoutSession(sessionId: string): Promise<Stripe.Checkout.Session>;
   getBalance(): Promise<{ available: { amount: number; currency: string }[]; pending: { amount: number; currency: string }[] }>;
   // Stripe Connect (affiliate payouts)
   createExpressAccount(input: { email: string; country: string; affiliateId: string }): Promise<{ id: string }>;
@@ -34,7 +38,7 @@ export interface StripeGateway {
   createTransfer(input: { amountCents: number; currency: string; destination: string; payoutId: string; affiliateId: string }, idempotencyKey: string): Promise<{ id: string }>;
 }
 
-export function createStripeGateway(secretKey: string, webhookSecret: string): StripeGateway {
+export function createStripeGateway(secretKey: string, webhookSecret: string, connectWebhookSecret?: string): StripeGateway {
   const stripe = new Stripe(secretKey, { maxNetworkRetries: 2, timeout: 15_000, appInfo: { name: 'nexus-luma-marketplace' } });
   return {
     async createCheckoutSession(params, idempotencyKey) {
@@ -47,6 +51,10 @@ export function createStripeGateway(secretKey: string, webhookSecret: string): S
     },
     constructEvent(rawBody, signature) {
       return stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    },
+    constructConnectEvent(rawBody, signature) {
+      if (!connectWebhookSecret) throw new Error('STRIPE_CONNECT_WEBHOOK_SECRET is not configured');
+      return stripe.webhooks.constructEvent(rawBody, signature, connectWebhookSecret);
     },
     async ping() {
       await stripe.balance.retrieve();
@@ -64,6 +72,9 @@ export function createStripeGateway(secretKey: string, webhookSecret: string): S
     async findSessionByPaymentIntent(paymentIntentId) {
       const list = await stripe.checkout.sessions.list({ payment_intent: paymentIntentId, limit: 1 });
       return list.data[0] ?? null;
+    },
+    async retrieveCheckoutSession(sessionId) {
+      return stripe.checkout.sessions.retrieve(sessionId);
     },
     async getBalance() {
       const b = await stripe.balance.retrieve();

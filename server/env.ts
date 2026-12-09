@@ -14,6 +14,8 @@ const schema = z.object({
   STRIPE_AUTOMATIC_TAX: bool('false'),
   /** Pay affiliates through Stripe Connect Express accounts (requires Connect to be enabled in Stripe). */
   STRIPE_CONNECT_ENABLED: bool('false'),
+  /** Signing secret of the Connect webhook endpoint (/api/webhooks/stripe-connect); enables bank-payout tracking. */
+  STRIPE_CONNECT_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
   /** Country used when creating Connect Express accounts for affiliates (ISO 3166-1 alpha-2). */
   STRIPE_CONNECT_COUNTRY: z.string().regex(/^[A-Z]{2}$/).default('US'),
   /** Optional comma-separated extra hostnames that may host product sales pages. APP_BASE_URL's host is always allowed. */

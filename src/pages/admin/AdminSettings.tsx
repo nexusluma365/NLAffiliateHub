@@ -4,6 +4,7 @@ import { invalidateSiteContent } from '../../lib/siteContent';
 import { Alert, Badge, PageHeader, StatusBadge } from '../../components/ui';
 import { formatDate, formatMoney, parseMoneyToCents } from '../../lib/format';
 import type { ProgramSettings } from '../../lib/types';
+import { normaliseDomain } from '../../../shared/urls';
 import { supabase } from '../../lib/supabase';
 
 interface Setting { key: string; value: unknown; updated_at: string }
@@ -60,6 +61,7 @@ export default function AdminSettings() {
       </section>
 
       <ProgramSettingsEditor />
+      <ApprovedDomains />
 
       <SiteContentEditor />
 
@@ -80,6 +82,50 @@ export default function AdminSettings() {
           <tbody className="divide-y divide-line">{events.map((e) => <tr key={e.id}><td>{formatDate(e.received_at)}</td><td>{e.provider}</td><td className="text-xs">{e.event_type}</td><td><StatusBadge status={e.processing_status} /></td><td>{e.attempts}</td><td className="text-xs text-red-300">{e.last_error}</td></tr>)}</tbody></table></div>
       </section>
     </div>
+  );
+}
+
+/** Hosts allowed to serve external sales pages and thank-you pages. Redirects never go anywhere else. */
+function ApprovedDomains() {
+  const [rows, setRows] = useState<{ domain: string; note: string | null; created_at: string }[] | null>(null);
+  const [input, setInput] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const load = async () => {
+    const { data } = await supabase.from('approved_domains').select('domain, note, created_at').order('domain');
+    setRows(data ?? []);
+  };
+  useEffect(() => void load(), []);
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const domain = normaliseDomain(input);
+    if (!domain) return setMsg({ kind: 'error', text: 'Enter a domain like smartcreditmethod.com (https only).' });
+    const { error } = await supabase.from('approved_domains').insert({ domain });
+    setMsg(error ? { kind: 'error', text: error.code === '23505' ? `${domain} is already approved.` : error.message } : { kind: 'success', text: `${domain} approved. Add www.${domain.replace(/^www\./, '')} too if your site uses it.` });
+    setInput('');
+    await load();
+  };
+  const remove = async (domain: string) => {
+    if (!confirm(`Remove ${domain}? Products whose sales or thank-you pages use it fall back to the hosted pages.`)) return;
+    await supabase.from('approved_domains').delete().eq('domain', domain);
+    await load();
+  };
+  return (
+    <section className="card space-y-4" aria-labelledby="ad-title">
+      <div>
+        <h2 id="ad-title" className="h2">Approved domains</h2>
+        <p className="muted mt-1">Websites allowed to host your products' sales pages and thank-you pages (exact hostnames, https only). Affiliate links and post-payment redirects only go to this site or these domains.</p>
+      </div>
+      {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => void add(e)}>
+        <input className="input flex-1" placeholder="smartcreditmethod.com" aria-label="Domain to approve" value={input} onChange={(e) => setInput(e.target.value)} />
+        <button className="btn-primary">Approve domain</button>
+      </form>
+      {!rows ? null : rows.length === 0 ? <p className="text-sm text-mist">No external domains yet — products use the hosted pages on this site.</p> : (
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {rows.map((r) => <li key={r.domain} className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm"><span className="font-mono">{r.domain}</span><button className="text-red-300 underline" onClick={() => void remove(r.domain)}>Remove</button></li>)}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -109,7 +155,7 @@ function ProgramSettingsEditor() {
     setBusy(true);
     const { error } = await supabase.from('program_settings').update({
       attribution_window_days: s.attribution_window_days, commission_hold_days: s.commission_hold_days,
-      max_products_per_affiliate: s.max_products_per_affiliate, payout_minimum_cents: cents, require_commission_review: s.require_commission_review,
+      max_products_per_affiliate: s.max_products_per_affiliate, payout_minimum_cents: cents, require_commission_review: s.require_commission_review, auto_payouts: s.auto_payouts,
     }).eq('id', true);
     setBusy(false);
     setMsg(error ? { kind: 'error', text: error.message } : { kind: 'success', text: 'Program settings saved. They apply to new clicks, commissions and payouts; existing commissions keep their terms.' });
@@ -134,6 +180,10 @@ function ProgramSettingsEditor() {
       <label className="flex items-start gap-3 text-sm">
         <input type="checkbox" className="mt-1 h-4 w-4" checked={s.require_commission_review} onChange={(e) => setS({ ...s, require_commission_review: e.target.checked })} />
         <span><span className="block font-medium text-white">Require manual review</span><span className="text-mist">Commissions stay pending after the holding period until you approve them in Admin → Commissions.</span></span>
+      </label>
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-1 h-4 w-4" checked={s.auto_payouts} onChange={(e) => setS({ ...s, auto_payouts: e.target.checked })} />
+        <span><span className="block font-medium text-white">Automatic Stripe payouts</span><span className="text-mist">Every hour, approved balances at or above the minimum are transferred to affiliates' Stripe accounts — only when your available Stripe balance covers them. Manual (PayPal) payouts always need you to run them.</span></span>
       </label>
       <button className="btn-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save program rules'}</button>
     </section>

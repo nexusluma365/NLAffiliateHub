@@ -25,6 +25,8 @@ const Commissions = lazy(() => import('./pages/dashboard/Commissions'));
 const Profile = lazy(() => import('./pages/dashboard/Profile'));
 const Payouts = lazy(() => import('./pages/dashboard/Payouts'));
 const RecoverDownloads = lazy(() => import('./pages/customer/RecoverDownloads'));
+const AccessDownload = lazy(() => import('./pages/customer/OrderDownload').then((m) => ({ default: m.AccessDownload })));
+const CheckoutUnavailable = lazy(() => import('./pages/customer/CheckoutUnavailable'));
 const Resources = lazy(() => import('./pages/dashboard/Resources'));
 const AdminOverview = lazy(() => import('./pages/admin/AdminOverview'));
 const AdminProducts = lazy(() => import('./pages/admin/AdminProducts'));
@@ -61,6 +63,8 @@ export default function App() {
           <Route path="/checkout/cancel" element={<CheckoutCancel />} />
           <Route path="/order/:id/download" element={<OrderDownload />} />
           <Route path="/order/recover" element={<RecoverDownloads />} />
+          <Route path="/access" element={<AccessDownload />} />
+          <Route path="/checkout/unavailable" element={<CheckoutUnavailable />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="/marketplace" element={<Marketplace />} />

@@ -10,6 +10,7 @@ import { formatBytes, formatMoney } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AssetRow, Category, ProductRow } from '../../lib/types';
 import { scrollToTop } from '../../lib/smoothScroll';
+import { SalesPageIntegration } from '../../components/admin/SalesPageIntegration';
 
 interface Check { key: string; ok: boolean; message: string }
 
@@ -19,7 +20,7 @@ const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0
 const EMPTY = {
   name: '', slug: '', category_id: '', short_description: '', transformation_description: '', full_description: '', image_url: '',
   price: '', currency: 'usd', commission_type: 'percentage' as 'percentage' | 'fixed', commission: '', commission_display: '', featured: false,
-  sales_page_url: '', checkout_configuration_id: '', marketing_headline: '', cta_text: '', target_audience: '', benefits: '',
+  sales_page_url: '', thank_you_page_url: '', checkout_configuration_id: '', marketing_headline: '', cta_text: '', target_audience: '', benefits: '',
   promo_description: '', promo_image_url: '', affiliate_instructions: '', approved_claims: '', social_captions: '',
   email_templates: [] as { subject: string; body: string }[], max_downloads: '', access_days: '', status: 'draft' as ProductRow['status'],
 };
@@ -30,7 +31,7 @@ function fromRow(p: ProductRow): Form {
     name: p.name, slug: p.slug, category_id: p.category_id ?? '', short_description: p.short_description, transformation_description: p.transformation_description,
     full_description: p.full_description, image_url: p.image_url ?? '', price: (p.price_cents / 100).toFixed(2), currency: p.currency, commission_type: p.commission_type,
     commission: p.commission_type === 'percentage' ? String(p.commission_value / 100) : (p.commission_value / 100).toFixed(2),
-    commission_display: p.commission_display, featured: p.featured, sales_page_url: p.sales_page_url ?? '', checkout_configuration_id: p.checkout_configuration_id ?? '',
+    commission_display: p.commission_display, featured: p.featured, sales_page_url: p.sales_page_url ?? '', thank_you_page_url: p.thank_you_page_url ?? '', checkout_configuration_id: p.checkout_configuration_id ?? '',
     marketing_headline: p.marketing_headline ?? '', cta_text: p.cta_text ?? '', target_audience: p.target_audience ?? '', benefits: p.benefits.join('\n'),
     promo_description: p.promo_description ?? '', promo_image_url: p.promo_image_url ?? '',
     affiliate_instructions: p.affiliate_instructions ?? '', approved_claims: p.approved_claims.join('\n'), social_captions: p.social_captions.join('\n---\n'),
@@ -92,7 +93,7 @@ export default function ProductEditor() {
       name: form.name, slug: form.slug, category_id: form.category_id || null, short_description: form.short_description,
       transformation_description: form.transformation_description, full_description: form.full_description, image_url: form.image_url,
       price_cents: price ?? -1, currency: form.currency, commission_type: form.commission_type, commission_value: commission ?? -1,
-      commission_display: form.commission_display, featured: form.featured, sales_page_url: form.sales_page_url, checkout_configuration_id: form.checkout_configuration_id,
+      commission_display: form.commission_display, featured: form.featured, sales_page_url: form.sales_page_url, thank_you_page_url: form.thank_you_page_url, checkout_configuration_id: form.checkout_configuration_id,
       marketing_headline: nn(form.marketing_headline), cta_text: nn(form.cta_text), target_audience: nn(form.target_audience), benefits: lines(form.benefits),
       promo_description: nn(form.promo_description), promo_image_url: form.promo_image_url,
       affiliate_instructions: nn(form.affiliate_instructions), approved_claims: lines(form.approved_claims),
@@ -110,7 +111,7 @@ export default function ProductEditor() {
       const errs: Record<string, string> = {};
       for (const i of parsed.error.issues) errs[String(i.path[0])] ??= i.message;
       setErrors(errs);
-      const firstBad = [1, 2, 3, 4, 5].find((n) => ({ 1: ['name', 'slug', 'category_id', 'short_description', 'transformation_description', 'full_description'], 2: ['price_cents', 'commission_type', 'commission_value', 'commission_display'], 3: ['image_url', 'max_downloads', 'access_days'], 4: ['sales_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'], 5: ['promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'] } as Record<number, string[]>)[n].some((f) => errs[f]));
+      const firstBad = [1, 2, 3, 4, 5].find((n) => ({ 1: ['name', 'slug', 'category_id', 'short_description', 'transformation_description', 'full_description'], 2: ['price_cents', 'commission_type', 'commission_value', 'commission_display'], 3: ['image_url', 'max_downloads', 'access_days'], 4: ['sales_page_url', 'thank_you_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'], 5: ['promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'] } as Record<number, string[]>)[n].some((f) => errs[f]));
       if (firstBad) setStep(firstBad);
       setMsg({ kind: 'error', text: 'Please fix the highlighted fields — steps with problems are marked with “!”.' });
       return null;
@@ -256,7 +257,7 @@ export default function ProductEditor() {
     1: ['name', 'slug', 'category_id', 'short_description', 'transformation_description', 'full_description'],
     2: ['price_cents', 'commission_type', 'commission_value', 'commission_display'],
     3: ['image_url', 'max_downloads', 'access_days'],
-    4: ['sales_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'],
+    4: ['sales_page_url', 'thank_you_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'],
     5: ['promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'],
     6: [],
     7: [],
@@ -377,8 +378,9 @@ export default function ProductEditor() {
 
         {step === 4 && (
           <>
-            {txt('sales_page_url', 'Sales page URL (optional)', { hint: 'Leave empty to use the hosted page /offer/<slug> (recommended). A custom page must be on this site’s domain or SALES_PAGE_HOSTS and start checkout through /api/checkout.', disabled: live })}
-            {!form.sales_page_url && form.slug && <button type="button" className="btn-secondary btn-sm" onClick={() => set('sales_page_url', `${window.location.origin}/offer/${form.slug}`)}>Use the hosted sales page</button>}
+            {txt('sales_page_url', 'Sales Page URL', { hint: 'Where affiliate links send visitors, e.g. https://smartcreditmethod.com. Leave empty to use the hosted page /offer/<slug>. External domains must be approved in Admin → Settings → Approved domains.', disabled: live })}
+            {txt('thank_you_page_url', 'Thank-You Page URL (optional)', { hint: 'Where buyers go after Stripe confirms payment, e.g. https://smartcreditmethod.com/thank-you. Add the Download box snippet there. Leave empty to use the hosted thank-you and download page.' })}
+            {form.slug && <SalesPageIntegration slug={form.slug} salesPageUrl={form.sales_page_url} thankYouUrl={form.thank_you_page_url} published={live} />}
             {txt('checkout_configuration_id', 'Stripe Price ID (optional)', { hint: 'Leave blank to charge the price from step 2. If set, it must match exactly or publishing is blocked.', disabled: live })}
             <div className="grid gap-5 md:grid-cols-2">
               {txt('marketing_headline', 'Marketing headline')}
@@ -453,6 +455,7 @@ export default function ProductEditor() {
                 ['Price', priceCents != null ? formatMoney(priceCents) : '—'],
                 ['Commission', `${form.commission || '—'}${form.commission_type === 'percentage' ? '%' : ' $'} · est. ${est != null ? formatMoney(est) : '—'} per sale`],
                 ['Sales page', form.sales_page_url || `${window.location.origin}/offer/${form.slug || '…'}`],
+                ['Thank-you page', form.thank_you_page_url || `${window.location.origin}/checkout/success (hosted)`],
                 ['Affiliate link', `${window.location.origin}/go/${form.slug || '…'}?ref=NL-AF-…`],
                 ['Product files', `${deliverables.length} uploaded`],
                 ['License', `${license.verification_status}${license.license_document_key ? ' · document on file' : ' · no document'}`],
@@ -464,10 +467,10 @@ export default function ProductEditor() {
               </ul>
             )}
             <div className="flex flex-wrap gap-2">
-              {!live && form.status !== 'archived' && <button className="btn-secondary" disabled={busy || !id} onClick={() => void runChecks(false)}>Run publish checks</button>}
+              {!live && form.status !== 'archived' && <button className="btn-secondary" disabled={busy || !id} onClick={() => void runChecks(false)}>Validate (checkout, delivery, pages)</button>}
               {!live && <button className="btn-primary" disabled={busy || !id || isSample} onClick={() => void runChecks(true)}>{busy ? 'Working…' : 'Publish to marketplace'}</button>}
               {live && <Link className="btn-secondary" to={`/marketplace/${form.slug}`}>View in marketplace</Link>}
-              {live && <button className="btn-secondary" disabled={busy} onClick={() => void save('draft')}>Move back to draft</button>}
+              {live && <button className="btn-secondary" disabled={busy} onClick={() => void save('draft')}>Unpublish</button>}
               {form.status !== 'archived' && !isNew && <button className="btn-ghost" disabled={busy} onClick={() => void save('archived')}>Archive</button>}
               {form.status === 'archived' && <button className="btn-secondary" disabled={busy} onClick={() => void save('draft')}>Restore to draft</button>}
             </div>

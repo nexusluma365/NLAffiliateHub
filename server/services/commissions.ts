@@ -158,10 +158,13 @@ export async function runLedgerJobs(deps: Deps) {
   try {
     const approved = await approveDueCommissions(deps);
     const fees = await backfillStripeFees(deps);
+    // Payouts only ever include APPROVED balances (after the holding period / review).
+    const { runAutomaticPayouts } = await import('./payouts');
+    const payouts = (await runAutomaticPayouts(deps)).filter((r) => r.outcome === 'paid').length;
     await deps.repo.setSyncState('ledger_jobs', 'ok');
     await resolveAlerts(deps, ['jobs:ledger']);
-    deps.logger.info('ledger jobs complete', { approved, fees, ms: Date.now() - startedAt.getTime() });
-    return { approved, fees };
+    deps.logger.info('ledger jobs complete', { approved, fees, payouts, ms: Date.now() - startedAt.getTime() });
+    return { approved, fees, payouts };
   } catch (err) {
     deps.logger.error('ledger jobs failed', { err });
     await deps.repo.setSyncState('ledger_jobs', 'error', (err as Error).message).catch(() => {});

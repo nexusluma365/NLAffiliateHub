@@ -6,28 +6,28 @@ import { api, ApiError } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/format';
 
 interface Info { productName: string; files: { id: string; fileName: string; size: number }[]; downloadsUsed: number; maxDownloads: number | null; expiresAt: string | null }
-type Credentials = { token?: string; sessionId?: string };
+type Credentials = { token?: string; sessionId?: string; accessToken?: string };
 
 const SUPPORT = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined;
 
 /** Files of one purchase with short-lived signed download buttons. Used by the email link and the thank-you page. */
-export function DownloadPanel({ orderId, credentials }: { orderId: string; credentials: Credentials }) {
+export function DownloadPanel({ orderId, credentials }: { orderId?: string; credentials: Credentials }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
-    api<Info>('/api/download', { body: { orderId, ...credentials } })
+    api<Info>('/api/download', { body: { ...(orderId ? { orderId } : {}), ...credentials } })
       .then((r) => setInfo({ ...r, files: r.files ?? [] }))
       .catch((e: ApiError) => setError(e.status === 404 ? 'This download link is invalid or has been replaced by a newer one.' : e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderId, credentials.token, credentials.sessionId]);
+  }, [orderId, credentials.token, credentials.sessionId, credentials.accessToken]);
 
   const download = async (assetId: string) => {
     setBusy(assetId);
     setError(null);
     try {
-      const { url } = await api<{ url: string }>('/api/download', { body: { orderId, ...credentials, assetId } });
+      const { url } = await api<{ url: string }>('/api/download', { body: { ...(orderId ? { orderId } : {}), ...credentials, assetId } });
       window.location.assign(url); // short-lived signed URL
       setInfo((i) => (i ? { ...i, downloadsUsed: i.downloadsUsed + 1 } : i));
     } catch (e) {
@@ -85,6 +85,33 @@ export default function OrderDownload() {
       <h1 className="display text-3xl sm:text-4xl">Your download</h1>
       {token ? <DownloadPanel orderId={id} credentials={{ token }} /> : (
         <Alert kind="info">Open the download link from your purchase email, or <Link className="font-semibold underline" to="/order/recover">have a new link emailed to you</Link>.</Alert>
+      )}
+    </div>
+  );
+}
+
+/** /access?t=<token> — secure download page reached from a product's thank-you page after a verified payment. */
+export function AccessDownload() {
+  useSeo({ title: 'Your download', noindex: true });
+  const [params, setParams] = useSearchParams();
+  const [token] = useState(() => {
+    const t = params.get('t');
+    try {
+      if (t) sessionStorage.setItem('nexusluma_access', t);
+      return t ?? sessionStorage.getItem('nexusluma_access') ?? undefined;
+    } catch {
+      return t ?? undefined;
+    }
+  });
+  useEffect(() => {
+    if (params.get('t')) setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="mx-auto max-w-xl space-y-5 py-6">
+      <h1 className="display text-3xl sm:text-4xl">Your download</h1>
+      {token ? <DownloadPanel credentials={{ accessToken: token }} /> : (
+        <Alert kind="info">This secure link has expired. Use the link in your purchase email, or <Link className="font-semibold underline" to="/order/recover">have a new link emailed to you</Link>.</Alert>
       )}
     </div>
   );

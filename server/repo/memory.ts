@@ -58,7 +58,7 @@ export interface LedgerEntry {
 }
 
 export class MemoryRepo implements Repo {
-  settings: ProgramSettings = { attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false };
+  settings: ProgramSettings = { attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false, auto_payouts: true };
   products = new Map<string, Product>();
   licenses = new Map<string, ProductLicense>();
   assets = new Map<string, ProductAsset>();
@@ -81,6 +81,8 @@ export class MemoryRepo implements Repo {
   downloads: { entitlementId: string; assetId: string }[] = [];
   syncState = new Map<string, { status: string; error?: string; lastSyncedAt?: string }>();
   contact: { name: string; email: string; message: string }[] = [];
+  approvedDomains: string[] = [];
+  deliveryTokens: { order_id: string; token_hash: string; expires_at: string }[] = [];
   /** Test hook: creation times for orders (health checks); defaults to now. */
   createdAt = new Map<string, string>();
   /** Test hook: clock used for click windows and hold periods. */
@@ -160,6 +162,9 @@ export class MemoryRepo implements Repo {
   }
   async getSettings() {
     return { ...this.settings };
+  }
+  async listApprovedDomains() {
+    return [...this.approvedDomains];
   }
 
   // ---------------------------------------------------------------- identity
@@ -492,6 +497,29 @@ export class MemoryRepo implements Repo {
   async listPayoutCommissions(payoutId: string) {
     const ids = new Set(this.payoutItems.filter((i) => i.payout_id === payoutId).map((i) => i.commission_id));
     return [...ids].map((id) => this.commissions.get(id)!).filter(Boolean);
+  }
+
+  // ---------------------------------------------------------------- delivery tokens / connect
+  async createDeliveryToken(orderId: string, tokenHash: string, expiresAt: string) {
+    if (this.deliveryTokens.some((t) => t.token_hash === tokenHash)) throw new Error('duplicate token');
+    this.deliveryTokens.push({ order_id: orderId, token_hash: tokenHash, expires_at: expiresAt });
+  }
+  async findDeliveryToken(tokenHash: string) {
+    const t = this.deliveryTokens.find((x) => x.token_hash === tokenHash && Date.parse(x.expires_at) > this.clock().getTime());
+    return t ? { order_id: t.order_id, expires_at: t.expires_at } : null;
+  }
+  async getAffiliateByConnectAccount(accountId: string) {
+    return [...this.affiliates.values()].find((a) => a.stripe_connect_account_id === accountId) ?? null;
+  }
+  async markBankPayout(affiliateId: string, bankPayoutId: string, paidAt: string, before: string) {
+    let n = 0;
+    for (const p of this.payouts.values()) {
+      if (p.affiliate_id === affiliateId && p.method === 'stripe_connect' && p.status === 'paid' && !p.bank_paid_at && (p.paid_at ?? '') <= before) {
+        Object.assign(p, { bank_payout_id: bankPayoutId, bank_paid_at: paidAt });
+        n++;
+      }
+    }
+    return n;
   }
 
   // ---------------------------------------------------------------- ops

@@ -7,14 +7,14 @@ import { useSiteContent } from '../../lib/siteContent';
 import { sumBy, useCommissions, useProgramSettings } from './hooks';
 
 const STATUSES = Object.keys(COMMISSION_STATUS_LABELS) as CommissionUiStatus[];
-const LABEL: Record<CommissionUiStatus, string> = { pending: 'Pending', approved: 'Approved', scheduled: 'In payout', paid: 'Paid', reversed: 'Reversed' };
+const LABEL: Record<CommissionUiStatus, string> = { pending: 'Pending', approved: 'Approved / payable', scheduled: 'Transfer initiated', paid: 'Transferred', reversed: 'Reversed' };
 const ICON = { pending: 'clock', approved: 'check', scheduled: 'refresh', paid: 'wallet', reversed: 'x' } as const;
 
 function whenPayable(status: CommissionUiStatus, holdUntil: string | null, holdReason: string | null) {
   if (status === 'pending') return holdReason ? `On hold: ${holdReason}` : holdUntil ? `Approves ${formatDate(holdUntil)}` : 'Awaiting review';
-  if (status === 'approved') return 'In the next payout';
-  if (status === 'scheduled') return 'Payout processing';
-  if (status === 'paid') return 'Paid';
+  if (status === 'approved') return 'Payable in the next payout run';
+  if (status === 'scheduled') return 'Transfer initiated';
+  if (status === 'paid') return 'Transferred (see Payouts for bank deposit)';
   return 'Not payable';
 }
 
