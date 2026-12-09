@@ -23,7 +23,6 @@ export interface ProductRow {
   cta_text: string | null;
   target_audience: string | null;
   benefits: string[];
-  rewardful_campaign_id: string | null;
   promo_description: string | null;
   promo_image_url: string | null;
   affiliate_instructions: string | null;
@@ -61,43 +60,71 @@ export interface Enrollment {
   id: string;
   affiliate_id: string;
   product_id: string;
-  enrollment_status: 'active' | 'campaign_conflict' | 'paused' | 'removed';
+  enrollment_status: 'active' | 'removed' | 'paused' | 'campaign_conflict';
   referral_url: string | null;
-  rewardful_campaign_id: string | null;
+  selected_at: string;
+  removed_at: string | null;
   created_at: string;
 }
 
+export type CommissionStatus = 'pending' | 'approved' | 'scheduled' | 'paid' | 'reversed';
+
+/** A commission as the affiliate sees it (no customer data). */
 export interface CommissionRow {
   id: string;
-  provider_commission_id: string;
-  affiliate_id: string | null;
-  order_id: string | null;
-  product_id: string | null;
+  order_id: string;
+  affiliate_id: string;
+  product_id: string;
+  basis_cents: number;
+  commission_type: 'percentage' | 'fixed';
+  commission_value: number;
+  original_amount_cents: number;
   amount_cents: number;
   currency: string;
-  status: 'pending' | 'approved' | 'scheduled' | 'paid' | 'reversed';
-  provider_state: string;
-  due_at: string | null;
+  status: CommissionStatus;
+  hold_until: string | null;
+  hold_reason: string | null;
+  approved_at: string | null;
   paid_at: string | null;
-  voided_at: string | null;
-  last_synced_at: string;
-  provider_created_at?: string | null;
-  provider_payout_id?: string | null;
-  products?: { name: string; commission_type?: 'percentage' | 'fixed'; commission_value?: number } | null;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+  payout_id: string | null;
+  created_at: string;
+  products?: { name: string } | null;
 }
 
-/** An attributed sale as the affiliate sees it (no customer data). */
-export interface SaleRow {
+export interface PayoutRow {
   id: string;
-  order_id: string;
-  product_id: string;
-  attribution_status: 'submitted' | 'confirmed' | 'unmatched' | 'reversed';
-  attribution_source: 'rewardful' | 'checkout_candidate';
-  sale_amount_cents: number | null;
-  currency: string | null;
+  affiliate_id: string;
+  amount_cents: number;
+  currency: string;
+  method: 'stripe_connect' | 'manual';
+  status: 'processing' | 'paid' | 'failed' | 'canceled';
+  stripe_transfer_id: string | null;
+  external_reference: string | null;
+  failure_reason: string | null;
   created_at: string;
-  confirmed_at: string | null;
-  products?: { name: string } | null;
+  paid_at: string | null;
+}
+
+export interface ProgramSettings {
+  attribution_window_days: number;
+  commission_hold_days: number;
+  max_products_per_affiliate: number;
+  payout_minimum_cents: number;
+  require_commission_review: boolean;
+}
+
+/** Result of the affiliate_dashboard_stats() database function. */
+export interface DashboardStats {
+  totals: {
+    clicks: number; unique_clicks: number; orders: number; refunded_orders: number; gross_sales_cents: number;
+    pending_cents: number; approved_cents: number; scheduled_cents: number; paid_cents: number;
+    reversed_cents: number; available_cents: number; lifetime_cents: number;
+  };
+  products: { product_id: string; name: string; slug: string; selected: boolean; clicks: number; unique_clicks: number; orders: number; sales_cents: number; commission_cents: number }[];
+  daily: { day: string; clicks: number; unique_clicks: number; orders: number; commission_cents: number }[];
+  recent_clicks: { id: string; product_name: string; product_id: string; created_at: string; device: string; is_unique: boolean; eligible: boolean; referrer_host: string | null }[];
 }
 
 export interface AssetRow {

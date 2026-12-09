@@ -8,41 +8,25 @@ import type { NewAlert } from '../repo/types';
 import { raiseAlert, resolveAlerts } from './notify';
 
 /** Alert key prefixes this monitor owns (and may auto-resolve). */
-const MANAGED_PREFIXES = ['webhook:', 'attribution:', 'fulfillment:', 'commission:', 'sync:stale', 'product:'];
-const SYNC_STALE_MS = 3 * 3600_000;
+const MANAGED_PREFIXES = ['webhook:', 'fulfillment:', 'payout:stuck:', 'payout:failed_recent', 'jobs:stale', 'fees:', 'product:'];
+const JOB_STALE_MS = 3 * 3600_000;
 
 export function evaluateHealth(h: Awaited<ReturnType<Deps['repo']['getHealthInputs']>>, now: Date): NewAlert[] {
   const alerts: NewAlert[] = [];
 
-  const hooks = new Map<string, { provider: string; type: string; count: number; lastError: string | null }>();
+  const hooks = new Map<string, { type: string; count: number; lastError: string | null }>();
   for (const w of h.failedWebhooks) {
     const key = `webhook:${w.provider}:${w.event_type}`;
-    const g = hooks.get(key) ?? { provider: w.provider, type: w.event_type, count: 0, lastError: w.last_error };
+    const g = hooks.get(key) ?? { type: w.event_type, count: 0, lastError: w.last_error };
     g.count++;
     hooks.set(key, g);
   }
   for (const [key, g] of hooks) {
     alerts.push({
       dedupe_key: key, severity: 'critical', category: 'webhook',
-      title: `${g.provider === 'stripe' ? 'Stripe' : 'Rewardful'} webhook failures: ${g.type}`,
+      title: `Stripe webhook failures: ${g.type}`,
       message: `${g.count} ${g.type} event(s) failed in the last 7 days. Last error: ${g.lastError ?? 'unknown'}`,
-      recommended_action: g.provider === 'stripe'
-        ? 'Fix the cause in the function logs, then use "Resend" on the event in Stripe → Developers → Webhooks (or wait for Stripe’s automatic retry).'
-        : 'Fix the cause in the function logs. The hourly reconciliation repairs commission data even if Rewardful stops retrying.',
-    });
-  }
-
-  for (const a of h.staleAttributions) {
-    alerts.push({
-      dedupe_key: `attribution:${a.order_id}`, severity: 'warning', category: 'attribution',
-      title: a.attribution_status === 'unmatched' ? 'Referral matched no local affiliate' : 'Affiliate attribution not confirmed',
-      message: a.attribution_status === 'unmatched'
-        ? `Rewardful reported the referral for order ${a.order_id}, but its affiliate is not linked to a Nexus Luma account.`
-        : `Order ${a.order_id} carried a Rewardful referral more than 24 hours ago, but Rewardful has not confirmed the conversion.`,
-      recommended_action: a.attribution_status === 'unmatched'
-        ? 'Check Admin → Affiliates for an account whose Rewardful id is missing, or whether the affiliate was created directly in Rewardful.'
-        : 'Confirm Rewardful is connected to the same Stripe account and that the referral appears in Rewardful → Referrals. Then run a sync.',
-      product_id: a.product_id, order_id: a.order_id,
+      recommended_action: 'Fix the cause in the function logs, then use "Resend" on the event in Stripe → Developers → Webhooks (or wait for Stripe’s automatic retry).',
     });
   }
 
@@ -56,42 +40,54 @@ export function evaluateHealth(h: Awaited<ReturnType<Deps['repo']['getHealthInpu
     });
   }
 
-  for (const c of h.unmatchedCommissions) {
+  for (const p of h.stuckPayouts) {
     alerts.push({
-      dedupe_key: `commission:${c.provider_commission_id}`, severity: 'warning', category: 'reconciliation',
-      title: 'Unreconciled commission',
-      message: `Rewardful commission ${c.provider_commission_id} (${c.status}) is not linked to ${!c.affiliate_id ? 'a local affiliate' : 'a local order'}.`,
-      recommended_action: !c.affiliate_id
-        ? 'Link the Rewardful affiliate to a Nexus Luma account, or confirm it belongs to another program on the same Rewardful account.'
-        : 'The sale may have come from a checkout outside this site (e.g. an external sales page). Verify it in Stripe.',
-      product_id: c.product_id, order_id: c.order_id,
+      dedupe_key: `payout:stuck:${p.id}`, severity: 'warning', category: 'payouts',
+      title: 'Payout waiting more than 7 days',
+      message: `A ${p.method} payout of ${(p.amount_cents / 100).toFixed(2)} created ${p.created_at} is still processing.`,
+      recommended_action: p.method === 'manual'
+        ? 'Send the payment, then record its reference in Admin → Payouts (or cancel the payout to return the balance).'
+        : 'Check Stripe → Connect → Transfers for this payout.',
+    });
+  }
+  if (h.failedPayouts.length) {
+    alerts.push({
+      dedupe_key: 'payout:failed_recent', severity: 'warning', category: 'payouts',
+      title: `${h.failedPayouts.length} payout(s) failed in the last 7 days`,
+      message: `Most recent reason: ${h.failedPayouts[0].failure_reason ?? 'unknown'}`,
+      recommended_action: 'Balances were returned to the affiliates. Fix the cause (usually Stripe balance or an incomplete Connect account) and run payouts again.',
     });
   }
 
-  const sync = h.syncStates.find((s) => s.key === 'rewardful_commissions');
-  const lastSync = sync?.last_synced_at ? new Date(sync.last_synced_at).getTime() : 0;
-  if (now.getTime() - lastSync > SYNC_STALE_MS) {
+  if (h.ordersMissingFees > 0) {
     alerts.push({
-      dedupe_key: 'sync:stale', severity: 'critical', category: 'scheduler',
-      title: 'Commission reconciliation is not running',
-      message: lastSync ? `The last successful Rewardful sync was ${new Date(lastSync).toISOString()}.` : 'No successful Rewardful sync has been recorded yet.',
-      recommended_action: 'Check that scheduled functions are enabled in Netlify (Functions → rewardful-sync-scheduled) and run "Sync now" in Admin → Commissions.',
+      dedupe_key: 'fees:missing', severity: 'info', category: 'reporting',
+      title: 'Stripe fees not yet recorded',
+      message: `${h.ordersMissingFees} paid order(s) older than 24 hours have no Stripe fee recorded, so net revenue is overstated by those fees.`,
+      recommended_action: 'The hourly job retries automatically. If this persists, check that STRIPE_SECRET_KEY can read PaymentIntents and balance transactions.',
+    });
+  }
+
+  const job = h.syncStates.find((s) => s.key === 'ledger_jobs');
+  const lastRun = job?.last_synced_at ? new Date(job.last_synced_at).getTime() : 0;
+  if (now.getTime() - lastRun > JOB_STALE_MS) {
+    alerts.push({
+      dedupe_key: 'jobs:stale', severity: 'critical', category: 'scheduler',
+      title: 'Commission approval job is not running',
+      message: lastRun ? `The hourly commission job last succeeded at ${new Date(lastRun).toISOString()}.` : 'The hourly commission job has not run successfully yet.',
+      recommended_action: 'Check that scheduled functions are enabled in Netlify (Functions → ledger-scheduled). Commissions stay pending until it runs.',
     });
   }
 
   for (const p of h.publishedProducts) {
-    if (!p.sales_page_url) {
-      alerts.push({ dedupe_key: `product:${p.id}:sales_page`, severity: 'critical', category: 'product', title: 'Published product has no sales page',
-        message: `"${p.name}" is published without a sales page URL.`, recommended_action: 'Unpublish the product, assign a sales page, and publish again.', product_id: p.id });
-    }
     if (p.deliverables === 0) {
       alerts.push({ dedupe_key: `product:${p.id}:file`, severity: 'critical', category: 'product', title: 'Published product has no deliverable file',
         message: `"${p.name}" has no verified deliverable in R2, so buyers cannot download it.`, recommended_action: 'Upload or register the product file in Admin → Products → Edit → Files.', product_id: p.id });
     }
-    if (p.license_status !== 'verified' || !p.license_document_key) {
+    if (p.license_status !== 'verified') {
       alerts.push({ dedupe_key: `product:${p.id}:license`, severity: 'warning', category: 'licensing', title: 'License documentation missing or unverified',
-        message: `"${p.name}" is published but its license is ${p.license_status ?? 'missing'}${p.license_document_key ? '' : ' and has no document on file'}.`,
-        recommended_action: 'Upload the license document and mark the license verified in the product’s Licensing step.', product_id: p.id });
+        message: `"${p.name}" is published but its license is ${p.license_status ?? 'missing'}.`,
+        recommended_action: 'In the product’s Licensing step, mark it as owned by Nexus Luma or verify the third-party license.', product_id: p.id });
     }
   }
   return alerts;

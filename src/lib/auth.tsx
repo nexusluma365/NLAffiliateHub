@@ -15,14 +15,15 @@ export interface AffiliateRow {
   id: string;
   user_id: string;
   status: 'pending' | 'active' | 'suspended' | 'rejected';
-  rewardful_affiliate_id: string | null;
-  rewardful_link_token: string | null;
-  rewardful_campaign_id: string | null;
+  /** Permanent public affiliate ID used in tracking links, e.g. NL-AF-001234. */
+  public_id: string;
+  status_reason: string | null;
   website_url: string | null;
   promo_channel: string | null;
-  payout_setup_status: 'unknown' | 'not_started' | 'complete';
-  provisioning_status: 'not_started' | 'provisioned' | 'failed';
-  last_provision_error: string | null;
+  payout_method: 'none' | 'stripe_connect' | 'manual';
+  payout_email: string | null;
+  stripe_connect_account_id: string | null;
+  stripe_payouts_enabled: boolean;
   application_date: string;
   approved_at: string | null;
 }

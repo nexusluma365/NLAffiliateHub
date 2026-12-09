@@ -144,7 +144,7 @@ export default function Home() {
               Every successful digital offer needs more than a product. It needs a clear message, a purchasing experience, reliable delivery, and a way to track results. Nexus Luma brings those pieces together.
             </SectionHeading>
             <ul className="mt-8 grid gap-3 text-sm text-white/90 sm:grid-cols-2">
-              {['Licensed digital products', 'Dedicated sales pages', 'Secure Stripe checkout', 'Automated digital delivery', 'Rewardful referral tracking', 'Customer support handled'].map((t) => (
+              {['Licensed digital products', 'Dedicated sales pages', 'Secure Stripe checkout', 'Automated digital delivery', 'Automatic referral tracking', 'Customer support handled'].map((t) => (
                 <li key={t} className="flex items-center gap-2"><Icon name="check" className="h-4 w-4 text-white" />{t}</li>
               ))}
             </ul>
@@ -250,7 +250,7 @@ function DashboardPreview() {
           </div>
         </div>
       </div>
-      <figcaption className="mt-4 text-center text-xs text-mist">Illustration of the dashboard layout. Figures are intentionally blank — your dashboard shows your own tracked activity from Rewardful.</figcaption>
+      <figcaption className="mt-4 text-center text-xs text-mist">Illustration of the dashboard layout. Figures are intentionally blank — your dashboard shows your own tracked clicks, sales and commissions.</figcaption>
     </figure>
   );
 }

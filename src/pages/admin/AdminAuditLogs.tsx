@@ -21,7 +21,7 @@ export default function AdminAuditLogs() {
       <PageHeader title="Audit logs" />
       <select className="input mb-4 w-56" aria-label="Resource type" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
         <option value="">All resources</option>
-        {['products', 'product_licenses', 'product_assets', 'affiliates', 'profiles', 'platform_settings', 'commission_snapshots'].map((t) => <option key={t} value={t}>{t}</option>)}
+        {['products', 'product_licenses', 'product_assets', 'affiliates', 'affiliate_products', 'profiles', 'platform_settings', 'program_settings', 'commissions', 'payouts', 'system_alerts'].map((t) => <option key={t} value={t}>{t}</option>)}
       </select>
       {!rows ? <Spinner /> : (
         <>

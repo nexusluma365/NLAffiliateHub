@@ -291,9 +291,9 @@ function AppShell({ nav, title, badge, children, footer, headerExtra }: { nav: N
 }
 
 /* --------------------------------------------------- Affiliate dashboard */
-type OnboardStatus = 'ready' | 'pending_approval' | 'email_unverified' | 'provisioning_failed' | 'suspended';
+type OnboardStatus = 'ready' | 'pending_approval' | 'email_unverified' | 'suspended';
 
-/** Runs idempotent onboarding (Rewardful provisioning, pending enrollments) once per dashboard visit. */
+/** Runs idempotent onboarding (activation, product chosen before signup) once per dashboard visit. */
 function useOnboarding() {
   const { affiliate, refresh } = useAuth();
   const [status, setStatus] = useState<OnboardStatus | null>(null);
@@ -324,6 +324,7 @@ const AFFILIATE_NAV: NavItem[] = [
   { to: '/dashboard/my-products', label: 'My Products', icon: 'link' },
   { to: '/dashboard/analytics', label: 'Analytics', icon: 'chart' },
   { to: '/dashboard/commissions', label: 'Commissions', icon: 'wallet' },
+  { to: '/dashboard/payouts', label: 'Payouts', icon: 'receipt' },
   { to: '/dashboard/resources', label: 'Resources', icon: 'book' },
   { to: '/dashboard/profile', label: 'Profile', icon: 'user' },
 ];
@@ -341,12 +342,9 @@ export function DashboardLayout() {
         {error && <Alert kind="error">{error} <button className="font-semibold underline" onClick={() => void retry()}>Retry</button></Alert>}
         {status === 'email_unverified' && <Alert kind="warning">Please verify your email address using the link we sent you, then refresh this page.</Alert>}
         {(status === 'pending_approval' || (!status && affiliate?.status === 'pending')) && (
-          <Alert kind="info">Your affiliate application is under review. Products you select are saved, and your links will appear as soon as you are approved.</Alert>
+          <Alert kind="info">Your affiliate application is under review. You can choose products and get your tracking links as soon as you are approved — we'll email you.</Alert>
         )}
-        {status === 'provisioning_failed' && (
-          <Alert kind="warning">We could not finish setting up your tracking identity with our affiliate platform. <button className="font-semibold underline" onClick={() => void retry()}>Try again</button></Alert>
-        )}
-        {status === 'suspended' && <Alert kind="error">Your affiliate account is not active. Contact support for details.</Alert>}
+        {(status === 'suspended' || affiliate?.status === 'suspended') && <Alert kind="error">Your affiliate account is not active, so your links do not earn commissions. Contact support for details.</Alert>}
       </div>
       <Outlet />
     </AppShell>

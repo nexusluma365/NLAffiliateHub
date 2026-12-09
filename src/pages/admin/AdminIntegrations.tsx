@@ -27,7 +27,7 @@ function stateOf(p: Provider, test?: TestResult): Shown {
 /** Integration Setup Center: real status from the server; secrets are never sent to the browser. */
 export default function AdminIntegrations() {
   const [providers, setProviders] = useState<Provider[] | null>(null);
-  const [jobs, setJobs] = useState<{ rewardfulSync: CheckState | null; healthCheck: CheckState | null } | null>(null);
+  const [jobs, setJobs] = useState<{ ledgerJobs: CheckState | null; healthCheck: CheckState | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, TestResult>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export default function AdminIntegrations() {
 
       {jobs && (
         <section aria-label="Scheduled jobs" className="grid gap-4 sm:grid-cols-2">
-          {([['Rewardful commission sync (hourly)', jobs.rewardfulSync], ['Health check (hourly)', jobs.healthCheck]] as const).map(([label, s]) => (
+          {([['Commission approval & fee sync (hourly)', jobs.ledgerJobs], ['Health check (hourly)', jobs.healthCheck]] as const).map(([label, s]) => (
             <div key={label} className="card p-4">
               <p className="text-sm font-semibold text-white">{label}</p>
               <p className="mt-1 text-sm text-mist">Last successful run: {s?.last_synced_at ? formatDate(s.last_synced_at) : 'never'}{s?.last_status === 'error' ? ' · last attempt failed' : ''}</p>
@@ -84,7 +84,7 @@ export default function AdminIntegrations() {
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        {!providers && Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-64 w-full" />)}
+        {!providers && Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-64 w-full" />)}
         {providers?.map((p) => {
           const t = tests[p.id];
           const st = stateOf(p, t);

@@ -1,69 +1,121 @@
+import { createHash } from 'node:crypto';
 import type Stripe from 'stripe';
 import { checkoutRequestSchema } from '../../shared/schemas';
-import { sanitizeReferralId } from '../../shared/referral';
+import { readVisitorCookie, sanitizeClickId } from '../../shared/referral';
 import type { Deps } from '../deps';
-import { AppError, badRequest, notFound, tooManyRequests } from '../errors';
+import { baseUrl } from '../deps';
+import { AppError, ProviderError, badRequest, notFound, tooManyRequests } from '../errors';
+import type { Product } from '../repo/types';
 
 export interface CheckoutResult {
   url: string;
   sessionId: string;
 }
 
+export interface CheckoutContext {
+  clientKey: string;
+  /** Raw Cookie header of the request (carries the first-party visitor id). */
+  cookieHeader: string | null;
+}
+
 /**
- * Creates a Stripe Checkout Session. The price ALWAYS comes from the approved product
- * record; any client-sent amount is ignored. The Rewardful referral UUID (from
- * `Rewardful.referral` in the browser) is forwarded as `client_reference_id`, which is
- * Rewardful's documented Stripe Checkout integration. It is omitted when blank because
- * Stripe rejects an empty client_reference_id.
+ * Creates (or, for a repeated submission, returns) the Stripe Checkout Session for one product.
+ *
+ * Trust model: the browser only sends the product slug, an optional click id and an optional email.
+ * The price, currency, commission rate and the referring affiliate are all resolved on the server
+ * from the database and stored in a checkout snapshot BEFORE the customer pays. The Stripe webhook
+ * later reads that snapshot, so neither the URL nor the request body can change who is credited or
+ * how much they earn.
  */
-export async function createCheckoutSession(deps: Deps, rawInput: unknown, clientKey: string): Promise<CheckoutResult> {
-  if (!(await deps.repo.rateLimit(`checkout:${clientKey}`, 20, 600))) throw tooManyRequests();
+export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: CheckoutContext): Promise<CheckoutResult> {
+  if (!(await deps.repo.rateLimit(`checkout:${ctx.clientKey}`, 20, 600))) throw tooManyRequests();
 
   const parsed = checkoutRequestSchema.safeParse(rawInput);
   if (!parsed.success) throw badRequest('Invalid checkout request.');
-  const { slug, referral, affiliate, email } = parsed.data;
+  const { slug, email, requestId } = parsed.data;
 
   const product = await deps.repo.getProductBySlug(slug);
   if (!product || product.status !== 'published') throw notFound('This product is not available.');
   if (product.is_sample) throw new AppError(409, 'sample_product', 'This is a sample listing and cannot be purchased.');
 
-  const lineItem = await resolveLineItem(deps, product);
-  const referralId = sanitizeReferralId(referral);
-  // Only meaningful together with a referral; Rewardful later confirms or corrects it.
-  const affiliateHint = referralId ? sanitizeReferralId(affiliate) : null;
-  const base = deps.config.appBaseUrl.replace(/\/$/, '');
+  // Attribution: last eligible click for THIS product from this browser (cookie) or the click id on the sales page.
+  const visitorId = readVisitorCookie(ctx.cookieHeader);
+  const clickId = sanitizeClickId(parsed.data.clickId);
+  const referral = visitorId || clickId ? await deps.repo.resolveReferral(product.id, visitorId, clickId) : null;
 
+  // Duplicate-submission protection: the same Buy press (requestId) from the same client always maps to one
+  // checkout snapshot and one Stripe session (Stripe idempotency key), so a double click never creates two.
+  const idempotencyKey = createHash('sha256')
+    .update([ctx.clientKey, product.id, requestId ?? `${Date.now()}:${Math.random()}`, referral?.click_id ?? '', email ?? ''].join('|'))
+    .digest('hex');
+
+  const { checkout, created } = await deps.repo.createCheckout({
+    idempotency_key: idempotencyKey,
+    stripe_checkout_session_id: null,
+    checkout_url: null,
+    product_id: product.id,
+    affiliate_id: referral?.affiliate_id ?? null,
+    click_id: referral?.click_id ?? null,
+    unit_amount_cents: product.price_cents,
+    currency: product.currency,
+    commission_type: product.commission_type,
+    commission_value: product.commission_value,
+    status: 'creating',
+    last_error: null,
+    expires_at: null,
+  });
+  if (!created && checkout.checkout_url && checkout.stripe_checkout_session_id && checkout.status === 'open') {
+    return { url: checkout.checkout_url, sessionId: checkout.stripe_checkout_session_id };
+  }
+
+  const lineItem = await resolveLineItem(deps, product);
+  const base = baseUrl(deps);
   const params: Stripe.Checkout.SessionCreateParams = {
     mode: 'payment',
     line_items: [lineItem],
     customer_creation: 'always',
     ...(email ? { customer_email: email } : {}),
-    ...(referralId ? { client_reference_id: referralId } : {}),
+    client_reference_id: checkout.id,
     success_url: `${base}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${base}/checkout/cancel?product=${encodeURIComponent(product.slug)}`,
     metadata: {
+      checkout_id: checkout.id,
       product_id: product.id,
       product_slug: product.slug,
       expected_amount_cents: String(product.price_cents),
-      ...(referralId ? { rewardful_referral: referralId } : {}),
-      ...(affiliateHint ? { rewardful_affiliate: affiliateHint } : {}),
+      ...(checkout.affiliate_id ? { affiliate_id: checkout.affiliate_id } : {}),
+      ...(checkout.click_id ? { click_id: checkout.click_id } : {}),
     },
     payment_intent_data: {
-      metadata: { product_id: product.id },
+      metadata: { product_id: product.id, checkout_id: checkout.id },
     },
     allow_promotion_codes: false,
+    ...(deps.config.automaticTax ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' as const } : {}),
   };
 
-  const session = await deps.stripe.createCheckoutSession(params);
+  let session: { id: string; url: string | null; expires_at?: number | null };
+  try {
+    session = await deps.stripe.createCheckoutSession(params, `checkout:${checkout.id}`);
+  } catch (err) {
+    // Only the request that created this checkout records the failure: a concurrent duplicate press that hits
+    // Stripe's "idempotency key in use" error must not overwrite the first request's successful session.
+    if (created) await deps.repo.updateCheckout(checkout.id, { status: 'failed', last_error: (err as Error).message.slice(0, 500) });
+    deps.logger.error('stripe checkout session failed', { productId: product.id, err });
+    throw new ProviderError('stripe', null, (err as Error).message, true);
+  }
   if (!session.url) throw new AppError(502, 'checkout_unavailable', 'Checkout is temporarily unavailable.');
-  deps.logger.info('checkout session created', { productId: product.id, sessionId: session.id, referred: Boolean(referralId) });
+  await deps.repo.updateCheckout(checkout.id, {
+    stripe_checkout_session_id: session.id,
+    checkout_url: session.url,
+    status: 'open',
+    last_error: null,
+    expires_at: session.expires_at ? new Date(session.expires_at * 1000).toISOString() : null,
+  });
+  deps.logger.info('checkout session created', { productId: product.id, checkoutId: checkout.id, sessionId: session.id, referred: Boolean(checkout.affiliate_id) });
   return { url: session.url, sessionId: session.id };
 }
 
-async function resolveLineItem(
-  deps: Deps,
-  product: { id: string; name: string; short_description: string; price_cents: number; currency: string; checkout_configuration_id: string | null; image_url: string | null },
-): Promise<Stripe.Checkout.SessionCreateParams.LineItem> {
+async function resolveLineItem(deps: Deps, product: Product): Promise<Stripe.Checkout.SessionCreateParams.LineItem> {
   if (product.checkout_configuration_id) {
     // A configured Stripe Price must agree exactly with the approved product price.
     const price = await deps.stripe.retrievePrice(product.checkout_configuration_id);
@@ -78,6 +130,7 @@ async function resolveLineItem(
     price_data: {
       currency: product.currency,
       unit_amount: product.price_cents,
+      ...(deps.config.automaticTax ? { tax_behavior: 'exclusive' as const } : {}),
       product_data: {
         name: product.name,
         ...(product.short_description ? { description: product.short_description.slice(0, 500) } : {}),

@@ -1,45 +1,63 @@
 // Production Repo backed by Supabase (service-role client, server-side only).
+// Multi-row financial operations run inside database functions (one transaction each);
+// see supabase/migrations/20261210000000_first_party_affiliate_ledger.sql.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type {
-  Affiliate,
-  AffiliateProduct,
-  Attribution,
-  CommissionSnapshot,
-  Customer,
-  Entitlement,
-  HealthInputs,
-  MarketplaceFilter,
-  NewAlert,
-  NewNotification,
-  Order,
-  Product,
-  ProductAsset,
-  ProductLicense,
-  Profile,
-  Repo,
+import {
+  SelectionLimitError,
+  type Affiliate,
+  type AffiliateProduct,
+  type ApprovedCommission,
+  type CheckoutRecord,
+  type ClickInput,
+  type ClickResult,
+  type Commission,
+  type CommissionAdjustment,
+  type Customer,
+  type Entitlement,
+  type HealthInputs,
+  type MarketplaceFilter,
+  type NewAlert,
+  type NewCommission,
+  type NewNotification,
+  type NewOrder,
+  type Order,
+  type PayableBalance,
+  type Payout,
+  type Product,
+  type ProductAsset,
+  type ProductLicense,
+  type Profile,
+  type ProgramSettings,
+  type Repo,
 } from './types';
 
 export function createServiceClient(url: string, serviceRoleKey: string): SupabaseClient {
   return createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-function must<T>(res: { data: T | null; error: { message: string; code?: string } | null }, ctx: string): T {
+type Res<T> = { data: T | null; error: { message: string; code?: string } | null };
+
+function must<T>(res: Res<T>, ctx: string): T {
   if (res.error) throw new Error(`db ${ctx}: ${res.error.code ?? ''} ${res.error.message}`);
   return res.data as T;
 }
 
-function maybe<T>(res: { data: T | null; error: { message: string; code?: string } | null }, ctx: string): T | null {
+function maybe<T>(res: Res<T>, ctx: string): T | null {
   if (res.error) throw new Error(`db ${ctx}: ${res.error.code ?? ''} ${res.error.message}`);
   return res.data ?? null;
 }
 
+const DEFAULT_SETTINGS: ProgramSettings = {
+  attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false,
+};
+
 export class SupabaseRepo implements Repo {
   constructor(private db: SupabaseClient) {}
 
-  async beginWebhookEvent(provider: 'stripe' | 'rewardful', eventId: string, type: string) {
+  async beginWebhookEvent(provider: 'stripe', eventId: string, type: string, createdAt?: string | null) {
     const ins = await this.db
       .from('webhook_events')
-      .upsert({ provider, external_event_id: eventId, event_type: type }, { onConflict: 'provider,external_event_id', ignoreDuplicates: true })
+      .upsert({ provider, external_event_id: eventId, event_type: type, event_created_at: createdAt ?? null }, { onConflict: 'provider,external_event_id', ignoreDuplicates: true })
       .select('id');
     if (ins.error) throw new Error(`db webhook insert: ${ins.error.message}`);
     if (ins.data && ins.data.length > 0) return 'new' as const;
@@ -52,7 +70,7 @@ export class SupabaseRepo implements Repo {
     return 'retry' as const;
   }
 
-  async finishWebhookEvent(provider: 'stripe' | 'rewardful', eventId: string, status: 'processed' | 'failed' | 'ignored', error?: string) {
+  async finishWebhookEvent(provider: 'stripe', eventId: string, status: 'processed' | 'failed' | 'ignored', error?: string) {
     must(
       await this.db
         .from('webhook_events')
@@ -63,6 +81,7 @@ export class SupabaseRepo implements Repo {
     );
   }
 
+  // ---------------------------------------------------------------- catalog
   async getProductById(id: string) {
     return maybe<Product>(await this.db.from('products').select('*').eq('id', id).maybeSingle(), 'product by id');
   }
@@ -122,26 +141,42 @@ export class SupabaseRepo implements Repo {
   async setProductStatus(id: string, status: Product['status']) {
     must(await this.db.from('products').update({ status }).eq('id', id), 'product status');
   }
+  async getSettings() {
+    const row = maybe<ProgramSettings>(await this.db.from('program_settings').select('*').maybeSingle(), 'settings');
+    return { ...DEFAULT_SETTINGS, ...(row ?? {}) };
+  }
 
+  // ---------------------------------------------------------------- identity
   async getProfileByAuthUser(authUserId: string) {
     return maybe<Profile>(await this.db.from('profiles').select('*').eq('auth_user_id', authUserId).maybeSingle(), 'profile');
+  }
+  async getProfileById(id: string) {
+    return maybe<Profile>(await this.db.from('profiles').select('*').eq('id', id).maybeSingle(), 'profile by id');
   }
   async getAffiliateByProfile(profileId: string) {
     return maybe<Affiliate>(await this.db.from('affiliates').select('*').eq('user_id', profileId).maybeSingle(), 'affiliate');
   }
-  async getAffiliateByRewardfulId(rid: string) {
-    return maybe<Affiliate>(await this.db.from('affiliates').select('*').eq('rewardful_affiliate_id', rid).maybeSingle(), 'affiliate by rid');
+  async getAffiliateById(id: string) {
+    return maybe<Affiliate>(await this.db.from('affiliates').select('*').eq('id', id).maybeSingle(), 'affiliate by id');
+  }
+  async getAffiliateByPublicId(publicId: string) {
+    return maybe<Affiliate>(await this.db.from('affiliates').select('*').eq('public_id', publicId.toUpperCase()).maybeSingle(), 'affiliate by public id');
   }
   async createAffiliate(profileId: string) {
     const ins = await this.db.from('affiliates').upsert({ user_id: profileId }, { onConflict: 'user_id', ignoreDuplicates: true }).select('*');
     if (ins.error) throw new Error(`db affiliate create: ${ins.error.message}`);
     return (ins.data?.[0] as Affiliate | undefined) ?? (await this.getAffiliateByProfile(profileId))!;
   }
-  async listEnrollments(affiliateId: string) {
-    return must<AffiliateProduct[]>(await this.db.from('affiliate_products').select('*').eq('affiliate_id', affiliateId), 'enrollments');
-  }
   async updateAffiliate(id: string, patch: Partial<Affiliate>) {
     return must<Affiliate>(await this.db.from('affiliates').update(patch).eq('id', id).select('*').single(), 'affiliate update');
+  }
+  async listAffiliates() {
+    return must<Affiliate[]>(await this.db.from('affiliates').select('*').limit(10_000), 'affiliates');
+  }
+
+  // ---------------------------------------------------------------- selections
+  async listEnrollments(affiliateId: string) {
+    return must<AffiliateProduct[]>(await this.db.from('affiliate_products').select('*').eq('affiliate_id', affiliateId), 'enrollments');
   }
   async getEnrollment(affiliateId: string, productId: string) {
     return maybe<AffiliateProduct>(
@@ -149,33 +184,88 @@ export class SupabaseRepo implements Repo {
       'enrollment',
     );
   }
-  async upsertEnrollment(row: Omit<AffiliateProduct, 'id'>) {
-    return must<AffiliateProduct>(
-      await this.db.from('affiliate_products').upsert(row, { onConflict: 'affiliate_id,product_id' }).select('*').single(),
-      'enrollment upsert',
+  async selectProduct(affiliateId: string, productId: string, referralUrl: string, replaceProductId?: string | null) {
+    const res = await this.db.rpc('select_affiliate_product', {
+      p_affiliate_id: affiliateId, p_product_id: productId, p_referral_url: referralUrl, p_replace_product_id: replaceProductId ?? null,
+    });
+    if (res.error) {
+      if (res.error.message.includes('selection_limit')) throw new SelectionLimitError((await this.getSettings()).max_products_per_affiliate);
+      throw new Error(`db select product: ${res.error.message}`);
+    }
+    return res.data as AffiliateProduct;
+  }
+  async removeSelection(affiliateId: string, productId: string) {
+    const res = must<{ id: string }[]>(
+      await this.db.from('affiliate_products').update({ enrollment_status: 'removed', removed_at: new Date().toISOString() })
+        .eq('affiliate_id', affiliateId).eq('product_id', productId).eq('enrollment_status', 'active').select('id'),
+      'remove selection',
     );
+    return res.length > 0;
   }
 
+  // ---------------------------------------------------------------- tracking
+  async recordClick(i: ClickInput) {
+    const res = await this.db.rpc('record_referral_click', {
+      p_slug: i.slug, p_public_id: i.publicId, p_visitor_id: i.visitorId, p_ip_hash: i.ipHash, p_device: i.device,
+      p_referrer_host: i.referrerHost, p_params: i.params,
+    });
+    if (res.error) throw new Error(`db record click: ${res.error.message}`);
+    const row = (res.data as ClickResult[] | null)?.[0];
+    return row ?? null;
+  }
+  async resolveReferral(productId: string, visitorId: string | null, clickId: string | null) {
+    const res = await this.db.rpc('resolve_referral', { p_product_id: productId, p_visitor_id: visitorId, p_click_id: clickId });
+    if (res.error) throw new Error(`db resolve referral: ${res.error.message}`);
+    const row = (res.data as { click_id: string; affiliate_id: string }[] | null)?.[0];
+    return row ? { click_id: row.click_id, affiliate_id: row.affiliate_id } : null;
+  }
+
+  // ---------------------------------------------------------------- checkout
+  async createCheckout(row: Omit<CheckoutRecord, 'id' | 'created_at'>) {
+    const ins = await this.db.from('checkout_sessions').insert(row).select('*').single();
+    if (ins.error?.code === '23505') {
+      const existing = must<CheckoutRecord>(await this.db.from('checkout_sessions').select('*').eq('idempotency_key', row.idempotency_key).single(), 'checkout existing');
+      return { checkout: existing, created: false };
+    }
+    return { checkout: must<CheckoutRecord>(ins, 'checkout insert'), created: true };
+  }
+  async getCheckout(id: string) {
+    return maybe<CheckoutRecord>(await this.db.from('checkout_sessions').select('*').eq('id', id).maybeSingle(), 'checkout');
+  }
+  async getCheckoutBySession(sessionId: string) {
+    return maybe<CheckoutRecord>(await this.db.from('checkout_sessions').select('*').eq('stripe_checkout_session_id', sessionId).maybeSingle(), 'checkout by session');
+  }
+  async updateCheckout(id: string, patch: Partial<CheckoutRecord>) {
+    must(await this.db.from('checkout_sessions').update(patch).eq('id', id), 'checkout update');
+  }
+
+  // ---------------------------------------------------------------- commerce
   async upsertCustomer(c: { email: string; full_name: string | null; stripe_customer_id: string | null }) {
     const email = c.email.trim().toLowerCase();
-    const existing = maybe<Customer>(await this.db.from('customers').select('*').eq('email', email).maybeSingle(), 'customer');
+    const existing = await this.getCustomerByEmail(email);
     if (existing) {
       const patch: Partial<Customer> = {};
       if (!existing.stripe_customer_id && c.stripe_customer_id) patch.stripe_customer_id = c.stripe_customer_id;
       if (!existing.full_name && c.full_name) patch.full_name = c.full_name;
       if (Object.keys(patch).length === 0) return existing;
-      return must<Customer>(await this.db.from('customers').update(patch).eq('id', existing.id).select('*').single(), 'customer update');
+      const upd = await this.db.from('customers').update(patch).eq('id', existing.id).select('*').single();
+      // stripe_customer_id is unique: a second Stripe customer for the same email keeps the first link.
+      if (upd.error?.code === '23505') return existing;
+      return must<Customer>(upd, 'customer update');
     }
     const ins = await this.db.from('customers').insert({ ...c, email }).select('*').single();
     if (ins.error?.code === '23505') {
-      return must<Customer>(await this.db.from('customers').select('*').eq('email', email).single(), 'customer race');
+      return (await this.getCustomerByEmail(email)) ?? must<Customer>(await this.db.from('customers').insert({ ...c, email, stripe_customer_id: null }).select('*').single(), 'customer insert retry');
     }
     return must<Customer>(ins, 'customer insert');
   }
   async getCustomer(id: string) {
     return maybe<Customer>(await this.db.from('customers').select('*').eq('id', id).maybeSingle(), 'customer by id');
   }
-  async upsertOrder(o: Omit<Order, 'id' | 'refunded_amount_cents'>) {
+  async getCustomerByEmail(email: string) {
+    return maybe<Customer>(await this.db.from('customers').select('*').eq('email', email.trim().toLowerCase()).maybeSingle(), 'customer by email');
+  }
+  async upsertOrder(o: NewOrder) {
     const ins = await this.db.from('orders').insert(o).select('*').single();
     if (ins.error?.code === '23505') {
       const existing = await this.getOrderBySession(o.stripe_checkout_session_id);
@@ -192,17 +282,18 @@ export class SupabaseRepo implements Repo {
   async getOrderByPaymentIntent(pi: string) {
     return maybe<Order>(await this.db.from('orders').select('*').eq('stripe_payment_intent_id', pi).maybeSingle(), 'order by pi');
   }
-  async getOrderByStripeCustomerId(customerId: string) {
-    return maybe<Order>(await this.db.from('orders').select('*').eq('stripe_customer_id', customerId).maybeSingle(), 'order by stripe customer');
-  }
-  async getOrdersByReferral(r: string) {
-    return must<Order[]>(
-      await this.db.from('orders').select('*').eq('rewardful_referral_id', r).order('created_at', { ascending: true }),
-      'orders by referral',
-    );
-  }
   async updateOrder(id: string, patch: Partial<Order>) {
     return must<Order>(await this.db.from('orders').update(patch).eq('id', id).select('*').single(), 'order update');
+  }
+  async listOrdersMissingFees(limit: number) {
+    return must<Order[]>(
+      await this.db.from('orders').select('*').is('stripe_fee_cents', null).not('stripe_payment_intent_id', 'is', null)
+        .in('payment_status', ['paid', 'partially_refunded', 'refunded', 'disputed', 'charged_back']).order('created_at').limit(limit),
+      'orders missing fees',
+    );
+  }
+  async listOrdersByCustomer(customerId: string) {
+    return must<Order[]>(await this.db.from('orders').select('*').eq('customer_id', customerId).order('created_at', { ascending: false }).limit(50), 'orders by customer');
   }
 
   async createEntitlement(e: Omit<Entitlement, 'id' | 'download_count' | 'revoked_at' | 'revoke_reason'>) {
@@ -225,18 +316,89 @@ export class SupabaseRepo implements Repo {
     return res.data === true;
   }
 
-  async upsertAttribution(a: Attribution) {
-    must(await this.db.from('referral_attributions').upsert(a, { onConflict: 'order_id' }), 'attribution upsert');
+  // ---------------------------------------------------------------- ledger
+  async recordCommission(c: NewCommission) {
+    const res = await this.db.rpc('record_commission', {
+      p_order_id: c.order_id, p_affiliate_id: c.affiliate_id, p_product_id: c.product_id, p_click_id: c.click_id,
+      p_basis_cents: c.basis_cents, p_commission_type: c.commission_type, p_commission_value: c.commission_value,
+      p_amount_cents: c.amount_cents, p_currency: c.currency, p_hold_until: c.hold_until,
+    });
+    if (res.error) throw new Error(`db record commission: ${res.error.message}`);
+    const row = (res.data as { commission_id: string; created: boolean }[])[0];
+    return { commission_id: row.commission_id, created: row.created };
   }
-  async getAttributionByOrder(orderId: string) {
-    return maybe<Attribution>(await this.db.from('referral_attributions').select('*').eq('order_id', orderId).maybeSingle(), 'attribution');
+  async adjustCommission(orderId: string, newAmountCents: number, reason: string) {
+    const res = await this.db.rpc('adjust_commission', { p_order_id: orderId, p_new_amount: newAmountCents, p_reason: reason });
+    if (res.error) throw new Error(`db adjust commission: ${res.error.message}`);
+    return ((res.data as CommissionAdjustment[] | null) ?? [])[0] ?? null;
   }
-  async getCommissionSnapshot(id: string) {
-    return maybe<CommissionSnapshot>(await this.db.from('commission_snapshots').select('*').eq('provider_commission_id', id).maybeSingle(), 'commission');
+  async holdCommission(orderId: string, reason: string) {
+    const res = await this.db.rpc('hold_commission', { p_order_id: orderId, p_reason: reason });
+    if (res.error) throw new Error(`db hold commission: ${res.error.message}`);
   }
-  async upsertCommissionSnapshot(s: CommissionSnapshot) {
-    must(await this.db.from('commission_snapshots').upsert(s, { onConflict: 'provider_commission_id' }), 'commission upsert');
+  async releaseCommissionHold(orderId: string) {
+    const res = await this.db.rpc('release_commission_hold', { p_order_id: orderId });
+    if (res.error) throw new Error(`db release hold: ${res.error.message}`);
   }
+  async approveDueCommissions() {
+    const res = await this.db.rpc('approve_due_commissions');
+    if (res.error) throw new Error(`db approve due: ${res.error.message}`);
+    return (res.data as ApprovedCommission[] | null) ?? [];
+  }
+  async approveCommission(commissionId: string) {
+    const res = await this.db.rpc('approve_commission', { p_commission_id: commissionId });
+    if (res.error) throw new Error(`db approve commission: ${res.error.message}`);
+    return res.data === true;
+  }
+  async getCommission(id: string) {
+    return maybe<Commission>(await this.db.from('commissions').select('*').eq('id', id).maybeSingle(), 'commission');
+  }
+  async getCommissionByOrder(orderId: string) {
+    return maybe<Commission>(await this.db.from('commissions').select('*').eq('order_id', orderId).maybeSingle(), 'commission by order');
+  }
+
+  // ---------------------------------------------------------------- payouts
+  async listPayableBalances() {
+    const rows = must<{ affiliate_id: string; currency: string; amount_cents: number }[]>(
+      await this.db.from('payable_ledger_entries').select('affiliate_id, currency, amount_cents').limit(100_000),
+      'payable entries',
+    );
+    const map = new Map<string, PayableBalance>();
+    for (const r of rows) {
+      const key = `${r.affiliate_id}:${r.currency}`;
+      const b = map.get(key) ?? { affiliate_id: r.affiliate_id, currency: r.currency, available_cents: 0 };
+      b.available_cents += r.amount_cents;
+      map.set(key, b);
+    }
+    return [...map.values()];
+  }
+  async createPayout(affiliateId: string, method: 'stripe_connect' | 'manual', currency: string, minimumCents: number, actor: string | null) {
+    const res = await this.db.rpc('create_payout', { p_affiliate_id: affiliateId, p_method: method, p_currency: currency, p_minimum_cents: minimumCents, p_actor: actor });
+    if (res.error) throw new Error(`db create payout: ${res.error.message}`);
+    const p = res.data as Payout | null;
+    return p && p.id ? p : null;
+  }
+  async completePayout(payoutId: string, transferId: string | null, reference: string | null) {
+    const res = await this.db.rpc('complete_payout', { p_payout_id: payoutId, p_transfer_id: transferId, p_reference: reference });
+    if (res.error) throw new Error(`db complete payout: ${res.error.message}`);
+    return res.data === true;
+  }
+  async failPayout(payoutId: string, reason: string, canceled = false) {
+    const res = await this.db.rpc('fail_payout', { p_payout_id: payoutId, p_reason: reason, p_canceled: canceled });
+    if (res.error) throw new Error(`db fail payout: ${res.error.message}`);
+    return res.data === true;
+  }
+  async getPayout(id: string) {
+    return maybe<Payout>(await this.db.from('payouts').select('*').eq('id', id).maybeSingle(), 'payout');
+  }
+  async listPayoutCommissions(payoutId: string) {
+    const items = must<{ commission_id: string }[]>(await this.db.from('payout_items').select('commission_id').eq('payout_id', payoutId), 'payout items');
+    const ids = [...new Set(items.map((i) => i.commission_id))];
+    if (!ids.length) return [];
+    return must<Commission[]>(await this.db.from('commissions').select('*').in('id', ids), 'payout commissions');
+  }
+
+  // ---------------------------------------------------------------- ops
   async setSyncState(key: string, status: 'ok' | 'error', error?: string) {
     const row: Record<string, unknown> = { key, last_status: status, last_error: error?.slice(0, 2000) ?? null };
     if (status === 'ok') row.last_synced_at = new Date().toISOString();
@@ -252,13 +414,6 @@ export class SupabaseRepo implements Repo {
   }
   async saveContactMessage(m: { name: string; email: string; message: string }) {
     must(await this.db.from('contact_messages').insert(m), 'contact');
-  }
-
-  async getAffiliateById(id: string) {
-    return maybe<Affiliate>(await this.db.from('affiliates').select('*').eq('id', id).maybeSingle(), 'affiliate by id');
-  }
-  async getProfileById(id: string) {
-    return maybe<Profile>(await this.db.from('profiles').select('*').eq('id', id).maybeSingle(), 'profile by id');
   }
   async createNotification(n: NewNotification) {
     const res = await this.db.from('affiliate_notifications').upsert(n, { onConflict: 'dedupe_key', ignoreDuplicates: true }).select('id');
@@ -288,20 +443,22 @@ export class SupabaseRepo implements Repo {
   }
   async getHealthInputs(now: Date): Promise<HealthInputs> {
     const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
-    const [hooks, attrs, unfulfilled, commissions, sync, products] = await Promise.all([
+    const [hooks, unfulfilled, stuck, failed, missingFees, sync, products] = await Promise.all([
       this.db.from('webhook_events').select('provider, external_event_id, event_type, attempts, last_error, received_at')
         .eq('processing_status', 'failed').gte('received_at', ago(7 * 86400_000)).order('received_at', { ascending: false }).limit(200),
-      this.db.from('referral_attributions').select('order_id, product_id, attribution_status, created_at')
-        .in('attribution_status', ['submitted', 'unmatched']).lt('created_at', ago(24 * 3600_000)).gte('created_at', ago(30 * 86400_000)).limit(200),
       this.db.from('orders').select('id, product_id, fulfillment_status, created_at')
         .eq('payment_status', 'paid').in('fulfillment_status', ['pending', 'failed']).lt('created_at', ago(15 * 60_000)).limit(200),
-      this.db.from('commission_snapshots').select('provider_commission_id, affiliate_id, order_id, product_id, status')
-        .neq('status', 'reversed').or('affiliate_id.is.null,order_id.is.null').gte('last_synced_at', ago(30 * 86400_000)).limit(200),
+      this.db.from('payouts').select('id, affiliate_id, method, amount_cents, created_at')
+        .eq('status', 'processing').lt('created_at', ago(7 * 86400_000)).limit(200),
+      this.db.from('payouts').select('id, affiliate_id, failure_reason, created_at')
+        .eq('status', 'failed').gte('created_at', ago(7 * 86400_000)).limit(200),
+      this.db.from('orders').select('id', { count: 'exact', head: true }).is('stripe_fee_cents', null)
+        .in('payment_status', ['paid', 'partially_refunded']).lt('created_at', ago(24 * 3600_000)),
       this.db.from('sync_state').select('key, last_synced_at, last_status, last_error'),
       this.db.from('products').select('id, name, sales_page_url, product_licenses(verification_status, license_document_key), product_assets(asset_type, verified)')
         .eq('status', 'published').eq('is_sample', false).limit(500),
     ]);
-    for (const [name, r] of [['webhooks', hooks], ['attributions', attrs], ['orders', unfulfilled], ['commissions', commissions], ['sync', sync], ['products', products]] as const) {
+    for (const [name, r] of [['webhooks', hooks], ['orders', unfulfilled], ['stuck payouts', stuck], ['failed payouts', failed], ['fees', missingFees], ['sync', sync], ['products', products]] as const) {
       if (r.error) throw new Error(`db health ${name}: ${r.error.message}`);
     }
     type ProdRow = { id: string; name: string; sales_page_url: string | null;
@@ -309,9 +466,10 @@ export class SupabaseRepo implements Repo {
       product_assets: { asset_type: string; verified: boolean }[] | null };
     return {
       failedWebhooks: (hooks.data ?? []) as HealthInputs['failedWebhooks'],
-      staleAttributions: (attrs.data ?? []) as HealthInputs['staleAttributions'],
       paidUnfulfilled: (unfulfilled.data ?? []) as HealthInputs['paidUnfulfilled'],
-      unmatchedCommissions: (commissions.data ?? []) as HealthInputs['unmatchedCommissions'],
+      stuckPayouts: (stuck.data ?? []) as HealthInputs['stuckPayouts'],
+      failedPayouts: (failed.data ?? []) as HealthInputs['failedPayouts'],
+      ordersMissingFees: missingFees.count ?? 0,
       syncStates: (sync.data ?? []) as HealthInputs['syncStates'],
       publishedProducts: ((products.data ?? []) as unknown as ProdRow[]).map((p) => {
         const lic = Array.isArray(p.product_licenses) ? p.product_licenses[0] : p.product_licenses;

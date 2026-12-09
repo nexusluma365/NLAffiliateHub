@@ -1,20 +1,26 @@
-// Hosted sales page (customer-facing). rw.js (index.html) records ?via= visits; the Buy button
-// forwards the Rewardful referral UUID to the server, which sets Stripe's client_reference_id.
+// Hosted sales page (customer-facing). Affiliate links (/go/<slug>?ref=…) are recorded on the server,
+// which sets a first-party cookie and forwards here with ?nlc=<click id>. The Buy button sends only the
+// product slug (+ that click id as a cookie-less fallback); the server resolves price, commission and
+// the referring affiliate itself, so nothing on this page can change who is credited or how much.
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { productSeo } from '../../../shared/seo';
 import { Icon } from '../../components/icons';
 import { ProductCover } from '../../components/MarketplaceBrowser';
 import { Alert, Skeleton } from '../../components/ui';
 import { api } from '../../lib/api';
 import { formatMoney } from '../../lib/format';
-import { getRewardfulContext } from '../../lib/rewardful';
 import { useSeo } from '../../lib/seo';
 import { supabase } from '../../lib/supabase';
 import type { ProductRow } from '../../lib/types';
 
 export default function Offer() {
   const { slug } = useParams();
+  const [params] = useSearchParams();
+  const clickId = (() => {
+    const v = params.get('nlc');
+    return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null;
+  })();
   const [p, setP] = useState<ProductRow | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,16 +30,23 @@ export default function Offer() {
     supabase.from('products').select('*').eq('slug', slug ?? '').eq('status', 'published').maybeSingle().then(({ data }) => setP((data as ProductRow) ?? null));
   }, [slug]);
 
-  // Sales pages are for customers; canonical points at the page itself without ?via=.
+  // Returning from Stripe with the Back button restores this page from the back/forward cache: re-enable Buy.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) setBusy(false); };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+
+  // Sales pages are for customers; canonical points at the page itself without tracking parameters.
   useSeo(p ? { ...productSeo(p), title: p.marketing_headline || p.name, path: `/offer/${p.slug}` } : { title: 'Offer', noindex: p === null });
 
   const buy = async () => {
     setBusy(true);
     setError(null);
     try {
-      const { referral, affiliateId } = await getRewardfulContext();
+      const requestId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const { url } = await api<{ url: string }>('/api/checkout', {
-        body: { slug, ...(referral ? { referral } : {}), ...(referral && affiliateId ? { affiliate: affiliateId } : {}), ...(email ? { email } : {}) },
+        body: { slug, requestId, ...(clickId ? { clickId } : {}), ...(email ? { email } : {}) },
         auth: false,
       });
       window.location.assign(url);
@@ -62,7 +75,7 @@ export default function Offer() {
       </button>
       <ul className="space-y-1.5 text-xs text-mist">
         <li className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4 text-white" />Secure payment processed by Stripe</li>
-        <li className="flex items-center gap-2"><Icon name="download" className="h-4 w-4 text-white" />Digital delivery by email after payment is confirmed</li>
+        <li className="flex items-center gap-2"><Icon name="download" className="h-4 w-4 text-white" />Instant download after payment, plus a link by email</li>
         <li className="flex items-center gap-2"><Icon name="info" className="h-4 w-4 text-white" />See our <Link className="underline" to="/refund-policy">refund policy</Link></li>
       </ul>
     </div>

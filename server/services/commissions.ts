@@ -1,179 +1,176 @@
-// Rewardful is the system of record for referrals and commissions. This module keeps a
-// clearly-labelled local cache (commission_snapshots, with last_synced_at) and confirms
-// local referral attributions when Rewardful reports which affiliate a referral belongs to.
-import { mapCommissionStatus, type CommissionUiStatus } from '../../shared/commissionStatus';
-import { formatMoney } from '../../shared/money';
-import type { RewardfulCommission, RewardfulPayout } from '../clients/rewardful';
+// First-party commission accounting.
+//
+//   Stripe confirms payment (webhook) ─► order paid ─► commission PENDING (+ledger entry)
+//   holding period passes (hourly job) ─► APPROVED (available for payout)
+//   payout created ─► SCHEDULED ─► transfer/payment recorded ─► PAID
+//   full refund / lost dispute ─► REVERSED (negative ledger entry; deducted from the next payout if already paid)
+//   partial refund ─► amount reduced proportionally (negative adjustment entry)
+//
+// Every amount is integer cents. The rate used is the snapshot captured at checkout, so later
+// changes to a product's commission never alter existing commissions.
+import { commissionAfterRefund, commissionForSale, formatMoney } from '../../shared/money';
 import type { Deps } from '../deps';
 import { nowOf } from '../deps';
+import type { CheckoutRecord, Order } from '../repo/types';
 import { notifyAffiliate, raiseAlert, resolveAlerts } from './notify';
 
-interface ReferralLike {
-  id: string;
-  affiliate?: { id: string } | null;
+const cta = { label: 'View my commissions', path: '/dashboard/commissions' };
+
+export interface SaleAttribution {
+  affiliateId: string;
+  clickId: string | null;
+  commissionType: 'percentage' | 'fixed';
+  commissionValue: number;
 }
 
-/** Link a Rewardful referral (UUID == Stripe client_reference_id) to our order + affiliate. */
-export async function confirmAttribution(deps: Deps, referral: ReferralLike): Promise<'confirmed' | 'no_order' | 'no_affiliate'> {
-  const orders = await deps.repo.getOrdersByReferral(referral.id);
-  if (!orders.length) return 'no_order';
-  const affiliate = referral.affiliate?.id ? await deps.repo.getAffiliateByRewardfulId(referral.affiliate.id) : null;
-  for (const order of orders) {
-    const existing = await deps.repo.getAttributionByOrder(order.id);
-    const reversed = order.payment_status === 'refunded' || existing?.attribution_status === 'reversed';
-    // One Rewardful referral can lead to purchases of multiple products.
-    await deps.repo.upsertAttribution({
-      order_id: order.id,
-      affiliate_id: affiliate?.id ?? null,
-      product_id: order.product_id,
-      provider_referral_id: referral.id,
-      attribution_status: reversed ? 'reversed' : affiliate ? 'confirmed' : 'unmatched',
-      sale_amount_cents: existing?.sale_amount_cents ?? order.amount_cents,
-      currency: existing?.currency ?? order.currency,
-      attribution_source: 'rewardful',
-      confirmed_at: affiliate ? (existing?.confirmed_at ?? nowOf(deps).toISOString()) : null,
-    });
-  }
-  return affiliate ? 'confirmed' : 'no_affiliate';
+/** The amount the commission rate applies to: what was paid for the product, excluding tax. */
+export function commissionBasis(order: Pick<Order, 'amount_cents' | 'tax_cents'>): number {
+  return Math.max(order.amount_cents - (order.tax_cents ?? 0), 0);
 }
-
-export async function upsertCommission(deps: Deps, c: RewardfulCommission, payout?: Pick<RewardfulPayout, 'id' | 'state'>): Promise<void> {
-  const sale = c.sale ?? null;
-  const providerAffiliateId = (sale?.affiliate as { id?: string } | undefined)?.id ?? null;
-  const affiliate = providerAffiliateId ? await deps.repo.getAffiliateByRewardfulId(providerAffiliateId) : null;
-  const referralId = (sale?.referral as { id?: string } | undefined)?.id ?? null;
-  const stripeCustomerId = sale?.referral?.stripe_customer_id ?? null;
-  const referredOrders = referralId ? await deps.repo.getOrdersByReferral(referralId) : [];
-  const order = stripeCustomerId
-    ? await deps.repo.getOrderByStripeCustomerId(stripeCustomerId)
-    : referredOrders.length === 1 ? referredOrders[0] : null;
-
-  if (referralId) await confirmAttribution(deps, { id: referralId, affiliate: providerAffiliateId ? { id: providerAffiliateId } : null });
-
-  // Payout payloads may omit the nested sale: keep previously reconciled links in that case.
-  const prev = await deps.repo.getCommissionSnapshot(c.id);
-  const status = mapCommissionStatus({ state: c.state, paid_at: c.paid_at, voided_at: c.voided_at, payout_state: payout?.state ?? null });
-  const affiliateId = affiliate?.id ?? prev?.affiliate_id ?? null;
-  const productId = order?.product_id ?? prev?.product_id ?? null;
-  await deps.repo.upsertCommissionSnapshot({
-    provider_commission_id: c.id,
-    affiliate_id: affiliate?.id ?? prev?.affiliate_id ?? null,
-    order_id: order?.id ?? prev?.order_id ?? null,
-    product_id: order?.product_id ?? prev?.product_id ?? null,
-    provider_affiliate_id: providerAffiliateId ?? prev?.provider_affiliate_id ?? null,
-    provider_sale_id: sale?.id ?? prev?.provider_sale_id ?? null,
-    provider_payout_id: payout?.id ?? prev?.provider_payout_id ?? null,
-    provider_state: c.state,
-    amount_cents: c.amount,
-    currency: (c.currency ?? 'usd').toLowerCase(),
-    status,
-    due_at: c.due_at ?? null,
-    // Only persist paid_at when the provider reports the commission as paid.
-    paid_at: c.state === 'paid' ? (c.paid_at ?? null) : null,
-    voided_at: c.voided_at ?? null,
-    last_synced_at: nowOf(deps).toISOString(),
-    provider_created_at: c.created_at ?? prev?.provider_created_at ?? null,
-  });
-
-  if (affiliateId) {
-    await notifyCommissionChange(deps, { id: c.id, amount: c.amount, currency: (c.currency ?? 'usd').toLowerCase(), created_at: c.created_at }, affiliateId, productId, prev, status)
-      .catch((err) => deps.logger.warn('commission notification failed', { commissionId: c.id, err }));
-  }
-}
-
-const RECENT_MS = 7 * 86_400_000;
 
 /**
- * Notify the affiliate about a commission's status change exactly once per status (dedupe keys).
- * Historic commissions seen for the first time by a sync (older than 7 days) are not announced.
+ * Decide whether a paid order earns a commission, from the server-side checkout snapshot.
+ * Returns null (with a note recorded on the order) when it does not.
  */
-async function notifyCommissionChange(
-  deps: Deps,
-  c: { id: string; amount: number; currency: string; created_at?: string },
-  affiliateId: string,
-  productId: string | null,
-  prev: { status: CommissionUiStatus; affiliate_id: string | null } | null,
-  status: CommissionUiStatus,
-) {
-  const recent = !c.created_at || nowOf(deps).getTime() - new Date(c.created_at).getTime() < RECENT_MS;
-  const knownBefore = Boolean(prev?.affiliate_id);
-  const product = productId ? await deps.repo.getProductById(productId) : null;
-  const what = product ? ` for ${product.name}` : '';
-  const amount = formatMoney(c.amount, c.currency);
-  const cta = { label: 'View my commissions', path: '/dashboard/commissions' };
-
-  if (!knownBefore && recent && status !== 'reversed') {
-    await notifyAffiliate(deps, affiliateId, {
-      kind: 'commission_earned',
-      title: 'Commission earned — pending approval',
-      body: `You earned ${amount}${what}. It becomes payable after the refund window closes.`,
-      productId, dedupeKey: `commission:${c.id}:earned`,
-      email: { subject: `You earned a ${amount} commission`, paragraphs: [`Good news: a sale${what} through your link was confirmed and you earned ${amount}.`, 'The commission is pending until the refund window closes, then it is approved for the next payout.'], cta },
-    });
+export async function attributionForOrder(deps: Deps, checkout: CheckoutRecord | null, customerEmail: string | null): Promise<{ attribution: SaleAttribution | null; note: string | null }> {
+  if (!checkout?.affiliate_id) return { attribution: null, note: null };
+  const affiliate = await deps.repo.getAffiliateById(checkout.affiliate_id);
+  if (!affiliate) return { attribution: null, note: 'affiliate_missing' };
+  if (affiliate.status !== 'active') return { attribution: null, note: `affiliate_${affiliate.status}` };
+  const profile = await deps.repo.getProfileById(affiliate.user_id);
+  if (profile && customerEmail && profile.email.trim().toLowerCase() === customerEmail.trim().toLowerCase()) {
+    return { attribution: null, note: 'self_referral' };
   }
-  if (!knownBefore && !recent) return;
-  if (status === prev?.status) return;
-  if (status === 'approved' && prev) {
-    await notifyAffiliate(deps, affiliateId, {
-      kind: 'commission_approved', title: 'Commission approved', body: `Your ${amount} commission${what} is approved and due for the next payout.`,
-      productId, dedupeKey: `commission:${c.id}:approved`,
-    });
-  }
-  if (status === 'reversed' && prev) {
-    await notifyAffiliate(deps, affiliateId, {
-      kind: 'commission_reversed', title: 'Commission reversed', body: `Your ${amount} commission${what} was reversed because the sale was refunded, disputed or voided.`,
-      productId, dedupeKey: `commission:${c.id}:reversed`,
-      email: { subject: `A ${amount} commission was reversed`, paragraphs: [`The sale${what} behind your ${amount} commission was refunded, disputed or voided, so the commission has been reversed.`, 'Reversals are part of the program terms and do not affect your other commissions.'], cta },
-    });
-  }
-  if (status === 'paid') {
-    await notifyAffiliate(deps, affiliateId, {
-      kind: 'commission_paid', title: 'Commission paid', body: `Your ${amount} commission${what} was paid by the payout provider.`,
-      productId, dedupeKey: `commission:${c.id}:paid`,
-      email: { subject: `Payout confirmed: ${amount}`, paragraphs: [`Your ${amount} commission${what} has been paid to your payout account.`, 'Payouts are sent through PayPal or Wise according to the details in your affiliate portal.'], cta },
-    });
-  }
+  return {
+    attribution: { affiliateId: affiliate.id, clickId: checkout.click_id, commissionType: checkout.commission_type, commissionValue: checkout.commission_value },
+    note: null,
+  };
 }
 
-/** Full reconciliation run (scheduled hourly). Bounded pagination respects Rewardful rate limits. */
-export async function syncAllCommissions(deps: Deps): Promise<{ commissions: number; payouts: number }> {
-  let commissions = 0;
-  let payouts = 0;
+/** Records the commission for a paid order exactly once (database-enforced) and notifies the affiliate. */
+export async function recordSaleCommission(deps: Deps, order: Order, a: SaleAttribution, productName: string) {
+  const basis = commissionBasis(order);
+  const amount = commissionForSale(basis, a.commissionType, a.commissionValue);
+  const { commission_id, created } = await deps.repo.recordCommission({
+    order_id: order.id,
+    affiliate_id: a.affiliateId,
+    product_id: order.product_id,
+    click_id: a.clickId,
+    basis_cents: basis,
+    commission_type: a.commissionType,
+    commission_value: a.commissionValue,
+    amount_cents: amount,
+    currency: order.currency,
+    hold_until: null,
+  });
+  if (created) {
+    const settings = await deps.repo.getSettings();
+    const money = formatMoney(amount, order.currency);
+    await notifyAffiliate(deps, a.affiliateId, {
+      kind: 'commission_earned',
+      title: 'New sale — commission pending',
+      body: `A customer bought ${productName} (${formatMoney(basis, order.currency)}) through your link. You earned ${money}, payable after the ${settings.commission_hold_days}-day holding period.`,
+      productId: order.product_id,
+      dedupeKey: `commission:${commission_id}:earned`,
+      email: {
+        subject: `You earned a ${money} commission`,
+        paragraphs: [`Good news: a customer bought ${productName} through your link, and Stripe has confirmed the payment.`, `Your commission is ${money}. It stays pending for the ${settings.commission_hold_days}-day refund holding period, then becomes available for payout.`],
+        cta,
+      },
+    }).catch((err) => deps.logger.warn('commission notification failed', { commission_id, err }));
+  }
+  return { commissionId: commission_id, created, amountCents: amount };
+}
+
+/**
+ * Applies a refund to the order's commission. `refundedTotalCents` is the cumulative refunded amount
+ * reported by Stripe, so replays and out-of-order deliveries converge on the same result.
+ */
+export async function adjustCommissionForRefund(deps: Deps, order: Order, refundedTotalCents: number, reason: string) {
+  const commission = await deps.repo.getCommissionByOrder(order.id);
+  if (!commission) return null;
+  const target = commissionAfterRefund(commission.original_amount_cents, order.amount_cents, refundedTotalCents);
+  const result = await deps.repo.adjustCommission(order.id, target, reason);
+  if (result && result.delta_cents !== 0) await notifyAdjustment(deps, order, commission.affiliate_id, commission.id, result.new_status === 'reversed', -result.delta_cents, result.previous_status);
+  return result;
+}
+
+/** Reverses the order's commission entirely (lost dispute, admin reversal). */
+export async function reverseCommission(deps: Deps, order: Order, reason: string) {
+  const commission = await deps.repo.getCommissionByOrder(order.id);
+  if (!commission) return null;
+  const result = await deps.repo.adjustCommission(order.id, 0, reason);
+  if (result && result.delta_cents !== 0) await notifyAdjustment(deps, order, commission.affiliate_id, commission.id, true, -result.delta_cents, result.previous_status);
+  return result;
+}
+
+async function notifyAdjustment(deps: Deps, order: Order, affiliateId: string, commissionId: string, reversed: boolean, amountCents: number, previousStatus: string) {
+  const product = await deps.repo.getProductById(order.product_id);
+  const what = product ? ` for ${product.name}` : '';
+  const money = formatMoney(amountCents, order.currency);
+  const afterPayout = previousStatus === 'paid' || previousStatus === 'scheduled';
+  await notifyAffiliate(deps, affiliateId, reversed ? {
+    kind: 'commission_reversed', title: 'Commission reversed',
+    body: `The sale${what} was refunded or charged back, so ${money} was reversed.${afterPayout ? ' It will be deducted from your next payout.' : ''}`,
+    productId: order.product_id, dedupeKey: `commission:${commissionId}:reversed`,
+    email: { subject: `A ${money} commission was reversed`, paragraphs: [`The sale${what} behind your commission was refunded or charged back, so ${money} has been reversed.`, afterPayout ? 'Because this commission was already paid, the amount will be deducted from your next payout.' : 'Reversals do not affect your other commissions.'], cta },
+  } : {
+    kind: 'commission_adjusted', title: 'Commission adjusted',
+    body: `The sale${what} was partially refunded, so your commission was reduced by ${money}.`,
+    productId: order.product_id, dedupeKey: `commission:${commissionId}:adjusted:${amountCents}:${order.refunded_amount_cents}`,
+  }).catch((err) => deps.logger.warn('commission adjustment notice failed', { err }));
+}
+
+/** Hourly job: approve commissions whose holding period has ended, then notify each affiliate once. */
+export async function approveDueCommissions(deps: Deps) {
+  const approved = await deps.repo.approveDueCommissions();
+  for (const c of approved) {
+    const product = await deps.repo.getProductById(c.product_id);
+    await notifyAffiliate(deps, c.affiliate_id, {
+      kind: 'commission_approved', title: 'Commission approved',
+      body: `Your ${formatMoney(c.amount_cents, c.currency)} commission${product ? ` for ${product.name}` : ''} is approved and available for the next payout.`,
+      productId: c.product_id, dedupeKey: `commission:${c.commission_id}:approved`,
+    }).catch((err) => deps.logger.warn('approval notice failed', { err }));
+  }
+  return approved.length;
+}
+
+/** Hourly job: fill in Stripe processing fees that were not available when the payment was confirmed. */
+export async function backfillStripeFees(deps: Deps, limit = 50) {
+  let updated = 0;
+  for (const order of await deps.repo.listOrdersMissingFees(limit)) {
+    if (!order.stripe_payment_intent_id) continue;
+    try {
+      const d = await deps.stripe.getPaymentDetails(order.stripe_payment_intent_id);
+      if (d.feeCents == null) continue;
+      await deps.repo.updateOrder(order.id, { stripe_fee_cents: d.feeCents, net_amount_cents: d.netCents, stripe_charge_id: order.stripe_charge_id ?? d.chargeId });
+      updated++;
+    } catch (err) {
+      deps.logger.warn('fee backfill failed', { orderId: order.id, err });
+    }
+  }
+  return updated;
+}
+
+/** Runs the scheduled ledger maintenance (hourly). Failures raise an alert and never throw past here. */
+export async function runLedgerJobs(deps: Deps) {
+  const startedAt = nowOf(deps);
   try {
-    for await (const c of deps.rewardful.paginate((page) => deps.rewardful.listCommissions({ page }))) {
-      await upsertCommission(deps, c as RewardfulCommission);
-      commissions++;
-    }
-    // Payouts in "processing" mark their commissions as scheduled; "paid" payouts are reflected
-    // through the commissions' own paid state (never inferred locally).
-    for await (const p of deps.rewardful.paginate((page) => deps.rewardful.listPayouts({ page, state: 'processing' }))) {
-      const payout = p as RewardfulPayout;
-      for (const c of payout.commissions ?? []) await upsertCommission(deps, c, payout);
-      payouts++;
-    }
-    await deps.repo.setSyncState('rewardful_commissions', 'ok');
-    await resolveAlerts(deps, ['sync:rewardful_commissions']);
+    const approved = await approveDueCommissions(deps);
+    const fees = await backfillStripeFees(deps);
+    await deps.repo.setSyncState('ledger_jobs', 'ok');
+    await resolveAlerts(deps, ['jobs:ledger']);
+    deps.logger.info('ledger jobs complete', { approved, fees, ms: Date.now() - startedAt.getTime() });
+    return { approved, fees };
   } catch (err) {
-    deps.logger.error('rewardful commission sync failed', { err });
-    await deps.repo.setSyncState('rewardful_commissions', 'error', (err as Error).message);
+    deps.logger.error('ledger jobs failed', { err });
+    await deps.repo.setSyncState('ledger_jobs', 'error', (err as Error).message).catch(() => {});
     await raiseAlert(deps, {
-      dedupe_key: 'sync:rewardful_commissions',
-      severity: 'critical',
-      category: 'reconciliation',
-      title: 'Commission reconciliation failed',
-      message: `The scheduled Rewardful sync failed: ${(err as Error).message}`,
-      recommended_action: 'Check REWARDFUL_API_SECRET and Rewardful status. Webhooks still update commissions; the next successful sync resolves this alert.',
+      dedupe_key: 'jobs:ledger', severity: 'critical', category: 'scheduler',
+      title: 'Commission approval job failed',
+      message: `The hourly commission job failed: ${(err as Error).message}`,
+      recommended_action: 'Check the ledger-scheduled function logs in Netlify. Commissions stay pending until the job succeeds; nothing is lost.',
     });
     throw err;
   }
-  return { commissions, payouts };
-}
-
-export async function syncAffiliateCommissions(deps: Deps, rewardfulAffiliateId: string): Promise<number> {
-  let n = 0;
-  for await (const c of deps.rewardful.paginate((page) => deps.rewardful.listCommissions({ affiliate_id: rewardfulAffiliateId, page }), 10)) {
-    await upsertCommission(deps, c as RewardfulCommission);
-    n++;
-  }
-  return n;
 }

@@ -4,9 +4,8 @@
   functions = "netlify/functions"
 
 [build.environment]
-  # Matches "engines": { "node": ">=20" } in package.json.
-  NODE_VERSION = "20"
-  VITE_REWARDFUL_API_KEY = "65777b"
+  # Node 22: required by @supabase/supabase-js 2.120+ (Netlify Functions use this runtime too).
+  NODE_VERSION = "22"
 
 [functions]
   node_bundler = "esbuild"

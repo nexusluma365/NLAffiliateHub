@@ -1,5 +1,8 @@
 // Publication gate. A product reaches the marketplace only when every check passes.
+import { defaultSalesPageUrl } from '../../shared/referral';
+import { estimateCommissionCents, formatMoney } from '../../shared/money';
 import type { Deps } from '../deps';
+import { baseUrl } from '../deps';
 import { notFound } from '../errors';
 import type { Product } from '../repo/types';
 import { productIsPromotable } from './affiliates';
@@ -18,8 +21,10 @@ const REQUIRED: (keyof Product)[] = [
   'full_description',
   'category_id',
   'image_url',
-  'sales_page_url',
 ];
+
+/** Products Nexus Luma created itself need no third-party license document. */
+export const OWNED_LICENSE_TYPE = 'owned';
 
 export async function validateForPublish(deps: Deps, productId: string): Promise<{ product: Product; checks: Check[]; ok: boolean }> {
   const product = await deps.repo.getProductById(productId);
@@ -42,11 +47,13 @@ export async function validateForPublish(deps: Deps, productId: string): Promise
 
   // 2. License verification
   const license = await deps.repo.getLicense(product.id);
-  const licenseOk = Boolean(license && license.verification_status === 'verified' && license.license_document_key && license.supplier_name && license.license_type);
+  const owned = license?.license_type === OWNED_LICENSE_TYPE && license.verification_status === 'verified';
+  const licenseOk = owned || Boolean(license && license.verification_status === 'verified' && license.license_document_key && license.supplier_name && license.license_type);
   checks.push({
     key: 'license',
     ok: licenseOk,
-    message: licenseOk ? 'Commercial license verified with document on file.' : 'License must be marked verified, with supplier, type and a license document uploaded.',
+    message: owned ? 'Owned by Nexus Luma.' : licenseOk ? 'Commercial license verified with document on file.'
+      : 'Mark the product as owned by Nexus Luma, or verify a third-party license (supplier, type and document).',
   });
 
   // 3. Checkout configuration
@@ -104,29 +111,15 @@ async function checkCheckout(deps: Deps, product: Product): Promise<Check> {
 async function checkTracking(deps: Deps, product: Product): Promise<Check> {
   const promotable = productIsPromotable(deps, { ...product, status: 'published', is_sample: false });
   if (!promotable.ok) return { key: 'tracking', ok: false, message: promotable.reason };
-  const campaignId = product.rewardful_campaign_id ?? deps.config.defaultCampaignId;
-  if (!campaignId) return { key: 'tracking', ok: false, message: 'Map the product to a Rewardful campaign (or set REWARDFUL_DEFAULT_CAMPAIGN_ID).' };
-  try {
-    const c = await deps.rewardful.getCampaign(campaignId);
-    let matches: boolean;
-    if (c.reward_type === 'percent') {
-      matches = product.commission_type === 'percentage' && Math.round(Number(c.commission_percent) * 100) === product.commission_value;
-    } else {
-      matches =
-        product.commission_type === 'fixed' &&
-        c.commission_amount_cents === product.commission_value &&
-        (c.commission_amount_currency ?? product.currency).toLowerCase() === product.currency;
-    }
-    return {
-      key: 'tracking',
-      ok: matches,
-      message: matches
-        ? `Rewardful campaign "${c.name}" matches the advertised commission.`
-        : `Rewardful campaign "${c.name}" pays a different commission than this product advertises. Align them before publishing.`,
-    };
-  } catch (err) {
-    return { key: 'tracking', ok: false, message: `Rewardful campaign ${campaignId} could not be verified: ${(err as Error).message}` };
-  }
+  const commission = estimateCommissionCents(product.price_cents, product.commission_type, product.commission_value);
+  if (commission <= 0) return { key: 'tracking', ok: false, message: 'Set a commission greater than zero.' };
+  if (commission >= product.price_cents) return { key: 'tracking', ok: false, message: 'The commission must be less than the product price.' };
+  const page = product.sales_page_url ?? defaultSalesPageUrl(baseUrl(deps), product.slug);
+  return {
+    key: 'tracking',
+    ok: true,
+    message: `Affiliate links (/go/${product.slug}?ref=…) will redirect to ${page} and pay ${formatMoney(commission, product.currency)} per full-price sale.`,
+  };
 }
 
 export async function publishProduct(deps: Deps, actorUserId: string, productId: string) {

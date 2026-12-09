@@ -41,15 +41,22 @@ const PRODUCTS = Array.from({ length: 10 }, (_, i) => product(i + 1));
 const fullProduct = (p) => ({
   ...p, full_description: 'Fixture full description.\nSecond paragraph.', sales_page_url: `${BASE}/offer/${p.slug}`, checkout_configuration_id: null,
   status: 'published', marketing_headline: 'Fixture headline for promotion', cta_text: 'Buy now', target_audience: 'Fixture audience description.',
-  benefits: ['Fixture benefit one', 'Fixture benefit two', 'Fixture benefit three'], rewardful_campaign_id: null, promo_description: 'Fixture promo description.',
+  benefits: ['Fixture benefit one', 'Fixture benefit two', 'Fixture benefit three'], promo_description: 'Fixture promo description.',
   promo_image_url: null, affiliate_instructions: 'Fixture instructions.', approved_claims: ['Fixture approved claim'], email_templates: [{ subject: 'Fixture subject', body: 'Hello,\n\nFixture body {{link}}' }],
   social_captions: ['Fixture caption one {{link}}', 'Fixture caption two'], max_downloads: 5, access_days: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
   product_categories: { name: CATS[0].name },
 });
 const USER_ID = '11111111-1111-4111-8111-111111111111';
-const AFF = { id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: 'p1', status: 'active', rewardful_affiliate_id: 'rw_fixture', rewardful_link_token: 'fixture', rewardful_campaign_id: 'camp', website_url: null, promo_channel: 'youtube', payout_setup_status: 'not_started', provisioning_status: 'provisioned', last_provision_error: null, application_date: '2026-12-01T00:00:00Z', approved_at: '2026-12-01T00:00:00Z' };
-const ENROLL = PRODUCTS.slice(0, 3).map((p, i) => ({ id: `e${i}`, affiliate_id: AFF.id, product_id: p.id, enrollment_status: i === 2 ? 'paused' : 'active', referral_url: i === 2 ? null : `${BASE}/offer/${p.slug}?via=fixture`, rewardful_campaign_id: null, created_at: '2026-12-02T00:00:00Z', products: fullProduct(p) }));
-const COMMISSIONS = ['pending', 'approved', 'scheduled', 'paid', 'reversed'].map((s, i) => ({ id: `cm${i}`, provider_commission_id: `com_fixture_${i}`, affiliate_id: AFF.id, order_id: null, product_id: PRODUCTS[i % 2].id, provider_payout_id: s === 'paid' || s === 'scheduled' ? `po_fixture_${i}` : null, amount_cents: 1200 + i * 100, currency: 'usd', status: s, provider_state: s, due_at: '2026-12-20T00:00:00Z', paid_at: s === 'paid' ? '2026-12-21T00:00:00Z' : null, voided_at: null, last_synced_at: '2026-12-08T00:00:00Z', products: { name: PRODUCTS[i % 2].name } }));
+const AFF = { id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: 'p1', public_id: 'NL-AF-001001', status: 'active', status_reason: null, website_url: null, promo_channel: 'youtube', payout_method: 'none', payout_email: null, stripe_connect_account_id: null, stripe_payouts_enabled: false, application_date: '2026-12-01T00:00:00Z', approved_at: '2026-12-01T00:00:00Z' };
+const ENROLL = PRODUCTS.slice(0, 3).map((p, i) => ({ id: `e${i}`, affiliate_id: AFF.id, product_id: p.id, enrollment_status: i === 2 ? 'removed' : 'active', referral_url: `${BASE}/go/${p.slug}?ref=${AFF.public_id}`, selected_at: '2026-12-02T00:00:00Z', removed_at: i === 2 ? '2026-12-04T00:00:00Z' : null, created_at: '2026-12-02T00:00:00Z', products: fullProduct(p) }));
+const COMMISSIONS = ['pending', 'approved', 'scheduled', 'paid', 'reversed'].map((s, i) => ({ id: `cm${i}`, order_id: `o${i}`, affiliate_id: AFF.id, product_id: PRODUCTS[i % 2].id, basis_cents: 4900, commission_type: 'percentage', commission_value: 4000, original_amount_cents: 1960, amount_cents: s === 'reversed' ? 0 : 1960, currency: 'usd', status: s, hold_until: '2026-12-20T00:00:00Z', hold_reason: null, approved_at: null, paid_at: s === 'paid' ? '2026-12-21T00:00:00Z' : null, reversed_at: s === 'reversed' ? '2026-12-10T00:00:00Z' : null, reversal_reason: null, payout_id: null, created_at: '2026-12-05T00:00:00Z', products: { name: PRODUCTS[i % 2].name } }));
+const STATS = {
+  totals: { clicks: 120, unique_clicks: 80, orders: 5, refunded_orders: 1, gross_sales_cents: 19600, pending_cents: 1960, approved_cents: 1960, scheduled_cents: 1960, paid_cents: 1960, reversed_cents: 1960, available_cents: 1960, lifetime_cents: 7840 },
+  products: PRODUCTS.slice(0, 2).map((p) => ({ product_id: p.id, name: p.name, slug: p.slug, selected: true, clicks: 60, unique_clicks: 40, orders: 2, sales_cents: 9800, commission_cents: 3920 })),
+  daily: Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.UTC(2026, 10, 9 + i)).toISOString().slice(0, 10), clicks: i % 7, unique_clicks: i % 5, orders: i % 9 === 0 ? 1 : 0, commission_cents: i % 9 === 0 ? 1960 : 0 })),
+  recent_clicks: [{ id: 'k1', product_name: PRODUCTS[0].name, product_id: PRODUCTS[0].id, created_at: '2026-12-08T00:00:00Z', device: 'mobile', is_unique: true, eligible: true, referrer_host: 'youtube.com' }],
+};
+const METRICS = { published_products: 10, registered_affiliates: 3, active_affiliates: 2, total_orders: 4, affiliate_orders: 2, affiliate_sales_cents: 4900, gross_sales_cents: 19600, discounts_cents: 0, taxes_cents: 0, stripe_fees_cents: 600, orders_missing_fee_data: 0, refunds_cents: 0, chargebacks_cents: 0, dispute_fees_cents: 0, commissions_earned_cents: 2000, commissions_reversed_cents: 0, commission_pending_cents: 1000, commission_approved_cents: 1000, commission_scheduled_cents: 0, payouts_completed_cents: 1500, commission_liabilities_cents: 2000, net_revenue_cents: 17000, top_products: [], top_affiliates: [], sales_by_category: [] };
 
 function supabaseFixture(url) {
   const u = new URL(url);
@@ -59,7 +66,7 @@ function supabaseFixture(url) {
     case 'product_categories': return CATS;
     case 'platform_settings': return [];
     case 'profiles': return single({ id: 'p1', auth_user_id: USER_ID, full_name: 'Fixture Affiliate', email: 'fixture@example.test', role: u.searchParams.get('__admin') ? 'admin' : globalThis.__role ?? 'affiliate' });
-    case 'affiliates': return single(AFF);
+    case 'affiliates': return [{ ...AFF, profiles: { full_name: 'Fixture Affiliate', email: 'fixture@example.test' } }];
     case 'products': {
       const slug = (u.searchParams.get('slug') ?? '').replace('eq.', '');
       const id = (u.searchParams.get('id') ?? '').replace('eq.', '');
@@ -68,12 +75,15 @@ function supabaseFixture(url) {
       return PRODUCTS.map(fullProduct).map((p) => ({ ...p, status: 'published' }));
     }
     case 'affiliate_products': return u.searchParams.get('product_id') ? ENROLL[0] : ENROLL;
-    case 'commission_snapshots': return COMMISSIONS;
-    case 'referral_attributions': return [{ id: 'ra1', product_id: PRODUCTS[0].id, attribution_status: 'confirmed', created_at: '2026-12-05T00:00:00Z', products: { name: PRODUCTS[0].name } }];
+    case 'commissions': return COMMISSIONS;
+    case 'payouts': return [];
+    case 'program_settings': return { id: true, attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false };
+    case 'affiliate_dashboard_stats': return STATS;
+    case 'admin_affiliate_summary': return [];
+    case 'admin_payout_balances': return [];
     case 'sync_state': return { last_synced_at: '2026-12-08T00:00:00Z', last_status: 'ok', last_error: null };
     case 'product_assets': return [];
-    case 'affiliate_product_performance': return [{ product_id: PRODUCTS[0].id, conversions: 1, refunded: 0 }];
-    case 'admin_metrics': return { published_products: 10, registered_affiliates: 3, active_affiliates: 2, total_orders: 4, gross_sales_cents: 19600, refunds_cents: 0, affiliate_sales_cents: 4900, commission_liabilities_cents: 2000, paid_commissions_cents: 1500, commission_last_synced_at: '2026-12-08T00:00:00Z', top_products: [], top_affiliates: [], sales_by_category: [] };
+    case 'admin_metrics': return METRICS;
     case 'audit_logs': return [{ id: 'l1', actor_user_id: USER_ID, action: 'update', resource_type: 'products', resource_id: PRODUCTS[0].id, metadata: {}, created_at: '2026-12-08T00:00:00Z' }];
     default: return [];
   }
@@ -89,8 +99,8 @@ async function stub(page, { role } = {}) {
     return r.fulfill({ json: { items: items.slice(0, Number(u.searchParams.get('pageSize') ?? 24)), total: items.length, page: 1, pageSize: 24 } });
   });
   await page.route('**/api/download', (r) => r.fulfill({ json: { productName: 'Fixture Product 1', files: [{ id: 'f1', fileName: 'fixture.zip', size: 2048000 }], downloadsUsed: 1, maxDownloads: 5, expiresAt: null } }));
-  await page.route('**/api/order-status**', (r) => r.fulfill({ json: { found: true, paymentStatus: 'paid', fulfillmentStatus: 'fulfilled', productName: 'Fixture Product 1' } }));
-  await page.route('**/api/affiliate/onboard', (r) => r.fulfill({ json: { status: 'ready', enrollment: null } }));
+  await page.route('**/api/order-status**', (r) => r.fulfill({ json: { found: true, paymentStatus: 'paid', fulfillmentStatus: 'fulfilled', productName: 'Fixture Product 1', orderId: 'cccccccc-0000-4000-8000-000000000001' } }));
+  await page.route('**/api/affiliate/onboard', (r) => r.fulfill({ json: { status: 'ready', affiliateId: AFF.id, publicId: AFF.public_id, enrollment: null } }));
   await page.route('http://supabase.test/**', (r) => {
     const url = r.request().url();
     if (url.includes('/auth/v1/')) return r.fulfill({ json: {} });
@@ -102,7 +112,6 @@ async function stub(page, { role } = {}) {
   });
   // External brand assets are unreachable in CI; let fallbacks render.
   await page.route('https://www.nexusluma.com/**', (r) => r.abort());
-  await page.route('https://r.wdfl.co/**', (r) => r.fulfill({ body: '', contentType: 'application/javascript' }));
 }
 
 async function signIn(context) {
@@ -134,6 +143,11 @@ const ROUTES = [
   { path: '/affiliate-agreement', name: 'legal' },
   { path: '/checkout/success?session_id=cs_test_fixture', name: 'checkout-success' },
   { path: '/order/00000000-0000-4000-8000-000000000001/download?token=fixture', name: 'download' },
+  { path: '/order/recover', name: 'recover-downloads' },
+  { path: '/dashboard/payouts', name: 'payouts', auth: 'affiliate' },
+  { path: '/admin/payouts', name: 'admin-payouts', auth: 'admin' },
+  { path: '/admin/orders', name: 'admin-orders', auth: 'admin' },
+  { path: '/admin/affiliates', name: 'admin-affiliates', auth: 'admin' },
 ];
 
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });

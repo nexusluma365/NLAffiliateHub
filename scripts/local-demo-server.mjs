@@ -1,4 +1,4 @@
-// Local DEMO backend — for running the full UI on a laptop without Supabase/Stripe/Rewardful/R2/Resend.
+// Local DEMO backend — for running the full UI on a laptop without Supabase/Stripe/R2/Resend.
 // It imitates the Supabase REST + Auth endpoints the browser uses, and the /api/* Netlify functions,
 // with clearly-labelled DEMO data held in memory (reset on restart). Nothing is charged, emailed or stored.
 //
@@ -54,7 +54,6 @@ const fullProduct = (p) => ({
   cta_text: 'Buy now',
   target_audience: 'Demo audience description.',
   benefits: ['Demo benefit one', 'Demo benefit two', 'Demo benefit three'],
-  rewardful_campaign_id: null,
   promo_description: 'Demo promo description.',
   promo_image_url: null,
   affiliate_instructions: 'Demo instructions for affiliates.',
@@ -69,35 +68,57 @@ const fullProduct = (p) => ({
 });
 
 const AFF = {
-  id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: 'p-affiliate', status: 'active', rewardful_affiliate_id: 'rw_demo',
-  rewardful_link_token: 'demo', rewardful_campaign_id: 'camp', website_url: null, promo_channel: 'youtube',
-  payout_setup_status: 'not_started', provisioning_status: 'provisioned', last_provision_error: null,
+  id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: 'p-affiliate', public_id: 'NL-AF-001001', status: 'active', status_reason: null,
+  website_url: null, promo_channel: 'youtube', payout_method: 'none', payout_email: null, stripe_connect_account_id: null, stripe_payouts_enabled: false,
   application_date: '2026-12-01T00:00:00Z', approved_at: '2026-12-01T00:00:00Z',
 };
 const enroll = (p, i, status = 'active') => ({
   id: `e${i}`, affiliate_id: AFF.id, product_id: p.id, enrollment_status: status,
-  referral_url: status === 'active' ? `${APP}/offer/${p.slug}?via=demo` : null,
-  rewardful_campaign_id: null, created_at: '2026-12-02T00:00:00Z', products: fullProduct(p),
+  referral_url: `${APP}/go/${p.slug}?ref=${AFF.public_id}`, selected_at: '2026-12-02T00:00:00Z', removed_at: status === 'removed' ? '2026-12-05T00:00:00Z' : null,
+  created_at: '2026-12-02T00:00:00Z', products: fullProduct(p),
 });
-const ENROLL = PRODUCTS.slice(0, 3).map((p, i) => enroll(p, i, i === 2 ? 'paused' : 'active'));
-const COMMISSIONS = ['pending', 'approved', 'scheduled', 'paid', 'reversed'].map((s, i) => ({
-  id: `cm${i}`, provider_commission_id: `com_demo_${i}`, affiliate_id: AFF.id, order_id: null, product_id: PRODUCTS[i % 2].id,
-  provider_payout_id: s === 'paid' || s === 'scheduled' ? `po_demo_${i}` : null, amount_cents: 1200 + i * 100, currency: 'usd',
-  status: s, provider_state: s, due_at: '2026-12-20T00:00:00Z', paid_at: s === 'paid' ? '2026-12-21T00:00:00Z' : null,
-  voided_at: null, last_synced_at: '2026-12-08T00:00:00Z', products: { name: PRODUCTS[i % 2].name, commission_type: PRODUCTS[i % 2].commission_type, commission_value: PRODUCTS[i % 2].commission_value },
-  order_id: `order-${i}`, provider_created_at: new Date(Date.now() - (i * 9 + 2) * 86400000).toISOString(),
-}));
-const SALES = [
-  { id: 'ra0', order_id: 'order-new', product_id: PRODUCTS[0].id, attribution_status: 'submitted', attribution_source: 'checkout_candidate', sale_amount_cents: PRODUCTS[0].price_cents, currency: 'usd', created_at: new Date(Date.now() - 3600000).toISOString(), confirmed_at: null, products: { name: PRODUCTS[0].name } },
-  ...COMMISSIONS.map((c, i) => ({ id: `ra${i + 1}`, order_id: c.order_id, product_id: c.product_id, attribution_status: c.status === 'reversed' ? 'reversed' : 'confirmed', attribution_source: 'rewardful', sale_amount_cents: PRODUCTS[i % 2].price_cents, currency: 'usd', created_at: c.provider_created_at, confirmed_at: c.provider_created_at, products: { name: PRODUCTS[i % 2].name } })),
+let ENROLL = PRODUCTS.slice(0, 1).map((p, i) => enroll(p, i));
+const day = (n) => new Date(Date.now() - n * 86400000).toISOString();
+const COMMISSIONS = ['pending', 'approved', 'scheduled', 'paid', 'reversed'].map((s, i) => {
+  const p = PRODUCTS[i % PRODUCTS.length];
+  const amount = Math.floor(p.price_cents * 0.4);
+  return {
+    id: `cm${i}`, order_id: `order-${i}`, affiliate_id: AFF.id, product_id: p.id, basis_cents: p.price_cents, commission_type: 'percentage', commission_value: 4000,
+    original_amount_cents: amount, amount_cents: s === 'reversed' ? 0 : amount, currency: 'usd', status: s,
+    hold_until: s === 'pending' ? day(-20) : day(10), hold_reason: null, approved_at: s === 'pending' ? null : day(i), paid_at: s === 'paid' ? day(1) : null,
+    reversed_at: s === 'reversed' ? day(2) : null, reversal_reason: s === 'reversed' ? 'Order refunded' : null, payout_id: s === 'paid' ? 'po1' : s === 'scheduled' ? 'po2' : null,
+    created_at: day(i * 9 + 2), products: { name: p.name },
+  };
+});
+const PAYOUTS = [
+  { id: 'po1', affiliate_id: AFF.id, amount_cents: COMMISSIONS[3].amount_cents, currency: 'usd', method: 'manual', status: 'paid', stripe_transfer_id: null, external_reference: 'DEMO-PAYPAL-1', failure_reason: null, created_at: day(3), paid_at: day(1), affiliates: { public_id: AFF.public_id } },
+  { id: 'po2', affiliate_id: AFF.id, amount_cents: COMMISSIONS[2].amount_cents, currency: 'usd', method: 'manual', status: 'processing', stripe_transfer_id: null, external_reference: null, failure_reason: null, created_at: day(0), paid_at: null, affiliates: { public_id: AFF.public_id } },
 ];
+const SETTINGS = { id: true, attribution_window_days: 30, commission_hold_days: 30, max_products_per_affiliate: 2, payout_minimum_cents: 2500, require_commission_review: false };
+function stats(days = 90) {
+  const daily = Array.from({ length: Math.min(days, 365) }, (_, i) => {
+    const d = new Date(Date.now() - (Math.min(days, 365) - 1 - i) * 86400000).toISOString().slice(0, 10);
+    const clicks = (i * 7) % 11;
+    return { day: d, clicks, unique_clicks: Math.ceil(clicks * 0.7), orders: i % 13 === 0 ? 1 : 0, commission_cents: i % 13 === 0 ? 1160 : 0 };
+  });
+  const sum = (k) => daily.reduce((a, d) => a + d[k], 0);
+  const by = (st) => COMMISSIONS.filter((c) => c.status === st).reduce((a, c) => a + c.amount_cents, 0);
+  return {
+    totals: { clicks: sum('clicks'), unique_clicks: sum('unique_clicks'), orders: COMMISSIONS.length, refunded_orders: 1, gross_sales_cents: COMMISSIONS.filter((c) => c.status !== 'reversed').reduce((a, c) => a + c.basis_cents, 0),
+      pending_cents: by('pending'), approved_cents: by('approved'), scheduled_cents: by('scheduled'), paid_cents: by('paid'), reversed_cents: COMMISSIONS[4].original_amount_cents,
+      available_cents: by('approved'), lifetime_cents: COMMISSIONS.reduce((a, c) => a + c.amount_cents, 0) },
+    products: PRODUCTS.map((p, i) => ({ product_id: p.id, name: p.name, slug: p.slug, selected: ENROLL.some((e) => e.product_id === p.id && e.enrollment_status === 'active'), clicks: 40 - i * 15, unique_clicks: 30 - i * 12, orders: 3 - i, sales_cents: p.price_cents * (3 - i), commission_cents: Math.floor(p.price_cents * 0.4) * (3 - i) })),
+    daily,
+    recent_clicks: Array.from({ length: 6 }, (_, i) => ({ id: `k${i}`, product_name: PRODUCTS[i % PRODUCTS.length].name, product_id: PRODUCTS[i % PRODUCTS.length].id, created_at: new Date(Date.now() - i * 1800000).toISOString(), device: i % 2 ? 'desktop' : 'mobile', is_unique: i % 3 !== 0, eligible: true, referrer_host: i % 2 ? 'youtube.com' : null })),
+  };
+}
 const NOTIFICATIONS = [
-  { id: 'n1', kind: 'sale_detected', title: 'Sale detected — commission verification pending', body: `A customer bought ${PRODUCTS[0].name} through your link. Your commission appears as soon as Rewardful confirms it.`, product_id: PRODUCTS[0].id, created_at: new Date(Date.now() - 3600000).toISOString(), read_at: null },
-  { id: 'n2', kind: 'commission_paid', title: 'Commission paid', body: 'Your $15.00 commission was paid by the payout provider.', product_id: PRODUCTS[1].id, created_at: '2026-12-01T00:00:00Z', read_at: '2026-12-01T00:00:00Z' },
+  { id: 'n1', kind: 'commission_earned', title: 'New sale — commission pending', body: `A customer bought ${PRODUCTS[0].name} through your link. You earned $11.60, payable after the 30-day holding period.`, product_id: PRODUCTS[0].id, created_at: new Date(Date.now() - 3600000).toISOString(), read_at: null },
+  { id: 'n2', kind: 'payout_sent', title: 'Payout sent: $15.60', body: 'Paid to your payout account. Reference: DEMO-PAYPAL-1.', product_id: null, created_at: day(1), read_at: day(1) },
 ];
 const ALERTS = [
-  { id: 'al1', dedupe_key: 'sync:stale', severity: 'critical', category: 'scheduler', title: 'Commission reconciliation is not running (demo)', message: 'No successful Rewardful sync has been recorded yet.', recommended_action: 'Connect Rewardful and check that scheduled functions are enabled in Netlify.', product_id: null, order_id: null, status: 'open', occurrences: 3, first_seen_at: '2026-12-08T08:00:00Z', last_seen_at: new Date().toISOString(), resolved_at: null, products: null },
-  { id: 'al2', dedupe_key: `product:${PRODUCTS[0].id}:license`, severity: 'warning', category: 'licensing', title: 'License documentation missing or unverified (demo)', message: `"${PRODUCTS[0].name}" is published but its license has no document on file.`, recommended_action: 'Upload the license document and mark the license verified.', product_id: PRODUCTS[0].id, order_id: null, status: 'open', occurrences: 1, first_seen_at: '2026-12-08T08:00:00Z', last_seen_at: '2026-12-08T09:00:00Z', resolved_at: null, products: { name: PRODUCTS[0].name } },
+  { id: 'al1', dedupe_key: 'jobs:stale', severity: 'critical', category: 'scheduler', title: 'Commission approval job is not running (demo)', message: 'The hourly commission job has not run successfully yet.', recommended_action: 'Check that scheduled functions are enabled in Netlify (Functions → ledger-scheduled).', product_id: null, order_id: null, status: 'open', occurrences: 3, first_seen_at: '2026-12-08T08:00:00Z', last_seen_at: new Date().toISOString(), resolved_at: null, products: null },
+  { id: 'al2', dedupe_key: `product:${PRODUCTS[0].id}:license`, severity: 'warning', category: 'licensing', title: 'License documentation missing or unverified (demo)', message: `"${PRODUCTS[0].name}" is published but its license is unverified.`, recommended_action: 'Mark it as owned by Nexus Luma in the Licensing step.', product_id: PRODUCTS[0].id, order_id: null, status: 'open', occurrences: 1, first_seen_at: '2026-12-08T08:00:00Z', last_seen_at: '2026-12-08T09:00:00Z', resolved_at: null, products: { name: PRODUCTS[0].name } },
 ];
 
 // ---------------------------------------------------------------- auth (fake JWTs)
@@ -135,24 +156,29 @@ function rest(table, u, who) {
     }
     case 'affiliate_products': {
       const pid = eq(u, 'product_id');
-      if (!pid) return ENROLL;
-      const p = PRODUCTS.find((x) => x.id === pid);
-      return ENROLL.find((e) => e.product_id === pid) ?? (p ? enroll(p, pid) : null);
+      return pid ? ENROLL.find((e) => e.product_id === pid) ?? null : ENROLL;
     }
-    case 'commission_snapshots': {
+    case 'commissions': {
       const pid = eq(u, 'product_id');
-      return pid ? COMMISSIONS.filter((c) => c.product_id === pid) : COMMISSIONS;
+      return pid ? COMMISSIONS.filter((c) => c.product_id === pid) : COMMISSIONS.map((c) => ({ ...c, affiliates: { public_id: AFF.public_id, profiles: { email: 'affiliate@example.test' } } }));
     }
-    case 'referral_attributions': {
-      const pid = eq(u, 'product_id');
-      return pid ? SALES.filter((s) => s.product_id === pid) : SALES;
-    }
+    case 'payouts': return PAYOUTS;
+    case 'program_settings': return SETTINGS;
     case 'affiliate_notifications': return NOTIFICATIONS;
     case 'system_alerts': return ALERTS.filter((a) => a.status === (eq(u, 'status') || 'open'));
     case 'mark_notifications_read': NOTIFICATIONS.forEach((n) => (n.read_at ??= new Date().toISOString())); return null;
     case 'sync_state': return { last_synced_at: '2026-12-08T00:00:00Z', last_status: 'ok', last_error: null };
-    case 'affiliate_product_performance': return [{ product_id: PRODUCTS[0].id, conversions: 1, refunded: 0 }];
-    case 'admin_metrics': return { published_products: PRODUCTS.length, registered_affiliates: 3, active_affiliates: 2, total_orders: 4, gross_sales_cents: 19600, refunds_cents: 0, affiliate_sales_cents: 4900, commission_liabilities_cents: 2000, paid_commissions_cents: 1500, commission_last_synced_at: '2026-12-08T00:00:00Z', top_products: [], top_affiliates: [], sales_by_category: [] };
+    case 'affiliate_dashboard_stats': return stats(Number(u.searchParams.get('p_days') ?? 90));
+    case 'admin_affiliate_summary': return [{ affiliate_id: AFF.id, clicks: 120, orders: 5, sales_cents: 19600, commission_cents: 7840, available_cents: COMMISSIONS[1].amount_cents, paid_cents: PAYOUTS[0].amount_cents, selected_products: ENROLL.filter((e) => e.enrollment_status === 'active').map((e) => e.products.name) }];
+    case 'admin_payout_balances': return [{ affiliate_id: AFF.id, currency: 'usd', available_cents: COMMISSIONS[1].amount_cents, pending_cents: COMMISSIONS[0].amount_cents, in_flight: true }];
+    case 'admin_metrics': return {
+      published_products: PRODUCTS.length, registered_affiliates: 3, active_affiliates: 2, total_orders: 5, affiliate_orders: 5, affiliate_sales_cents: 19600,
+      gross_sales_cents: 19600, discounts_cents: 0, taxes_cents: 0, stripe_fees_cents: 899, orders_missing_fee_data: 0, refunds_cents: 3900, chargebacks_cents: 0, dispute_fees_cents: 0,
+      commissions_earned_cents: 6280, commissions_reversed_cents: 1560, commission_pending_cents: COMMISSIONS[0].amount_cents, commission_approved_cents: COMMISSIONS[1].amount_cents,
+      commission_scheduled_cents: PAYOUTS[1].amount_cents, payouts_completed_cents: PAYOUTS[0].amount_cents, commission_liabilities_cents: 3400, net_revenue_cents: 19600 - 899 - 3900 - 6280,
+      top_products: PRODUCTS.map((p) => ({ id: p.id, name: p.name, orders: 2, sales_cents: p.price_cents * 2 })),
+      top_affiliates: [{ id: AFF.id, public_id: AFF.public_id, full_name: 'Demo Affiliate', conversions: 5, sales_cents: 19600, commission_cents: 6280 }], sales_by_category: [],
+    };
     case 'audit_logs': return [{ id: 'l1', actor_user_id: '22222222-2222-4222-8222-222222222222', action: 'update', resource_type: 'products', resource_id: PRODUCTS[0].id, metadata: {}, created_at: '2026-12-08T00:00:00Z' }];
     default: return [];
   }
@@ -184,12 +210,30 @@ function api(path, u, method) {
   if (path === '/api/marketplace') return [200, marketplace(u)];
   if (path === '/api/checkout') return [400, { error: 'Demo mode: Stripe is not connected, so checkout is disabled.', code: 'demo_mode' }];
   if (path === '/api/download') return [200, { productName: PRODUCTS[0].name, files: [{ id: 'f1', fileName: 'demo.zip', size: 2048000 }], downloadsUsed: 1, maxDownloads: 5, expiresAt: null }];
-  if (path.startsWith('/api/order-status')) return [200, { found: true, paymentStatus: 'paid', fulfillmentStatus: 'fulfilled', productName: PRODUCTS[0].name }];
-  if (path === '/api/affiliate/onboard') return [200, { status: 'ready', enrollment: null }];
+  if (path.startsWith('/api/order-status')) return [200, { found: true, paymentStatus: 'paid', fulfillmentStatus: 'fulfilled', productName: PRODUCTS[0].name, orderId: 'cccccccc-0000-4000-8000-000000000001' }];
+  if (path === '/api/order/recover' || path === '/api/order/resend') return [200, { ok: true }];
+  if (path === '/api/affiliate/onboard') return [200, { status: 'ready', affiliateId: AFF.id, publicId: AFF.public_id, enrollment: null }];
+  if (path === '/api/affiliate/products/select') {
+    const { productId, replaceProductId } = u.__body ?? {};
+    const active = ENROLL.filter((e) => e.enrollment_status === 'active' && e.product_id !== productId && e.product_id !== replaceProductId);
+    if (active.length >= SETTINGS.max_products_per_affiliate) return [409, { error: 'You can promote up to 2 products at a time. Remove or replace one of your current products first.', code: 'selection_limit' }];
+    if (replaceProductId) ENROLL = ENROLL.map((e) => (e.product_id === replaceProductId ? { ...e, enrollment_status: 'removed', removed_at: new Date().toISOString() } : e));
+    const p = PRODUCTS.find((x) => x.id === productId);
+    if (!p) return [404, { error: 'Product not found.' }];
+    ENROLL = [...ENROLL.filter((e) => e.product_id !== productId), enroll(p, ENROLL.length + 1)];
+    return [200, { enrollment: ENROLL.at(-1) }];
+  }
+  if (path === '/api/affiliate/products/remove') {
+    const { productId } = u.__body ?? {};
+    ENROLL = ENROLL.map((e) => (e.product_id === productId && e.enrollment_status === 'active' ? { ...e, enrollment_status: 'removed', removed_at: new Date().toISOString() } : e));
+    return [200, { removed: true }];
+  }
+  if (path.startsWith('/api/affiliate/payouts/')) return [409, { error: 'Demo mode: payouts are not connected.', code: 'demo_mode' }];
+  if (path === '/api/admin/finance') return [200, { stripe: { available: [{ amount: 12000, currency: 'usd' }], pending: [{ amount: 3400, currency: 'usd' }], mode: 'test' } }];
+  if (path === '/api/admin/payouts' || path === '/api/admin/commissions') return [200, { results: [], ok: true }];
   if (path === '/api/contact' && method === 'POST') return [200, { ok: true }];
-  if (path === '/api/admin/affiliates') return [200, { status: 'active', provisioning: 'ok' }];
+  if (path === '/api/admin/affiliates') return [200, { status: 'active' }];
   if (path === '/api/admin/health') return [200, { open: ALERTS.filter((a) => a.status === 'open').length, resolved: 0 }];
-  if (path === '/api/admin/rewardful/sync') return [200, { commissions: COMMISSIONS.length, payouts: 0 }];
   if (path === '/api/admin/integrations') {
     if (method === 'POST') return [200, { ok: false, detail: 'Demo mode: no real credentials are configured, so nothing was contacted.', warnings: [] }];
     const p = (id, name, missing, steps) => ({ id, name, configuration: 'incomplete', missing, invalid: [], present: [], notes: [], steps, lastCheck: null });
@@ -197,12 +241,11 @@ function api(path, u, method) {
       providers: [
         p('supabase', 'Supabase', ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'], ['Create a Supabase project and apply supabase/migrations.']),
         p('stripe', 'Stripe', ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'], ['Add the webhook endpoint /api/webhooks/stripe.']),
-        p('rewardful', 'Rewardful', ['REWARDFUL_API_SECRET', 'REWARDFUL_WEBHOOK_SECRET', 'REWARDFUL_TRACKED_HOSTS', 'VITE_REWARDFUL_API_KEY'], ['Connect Rewardful to the same Stripe account.']),
         p('r2', 'Cloudflare R2', ['R2_ACCOUNT_ID', 'R2_PRIVATE_BUCKET', 'R2_PUBLIC_BUCKET', 'R2_PUBLIC_BASE_URL', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'], ['Create private and public buckets.']),
         p('resend', 'Resend', ['RESEND_API_KEY', 'EMAIL_FROM', 'SUPPORT_EMAIL'], ['Verify your sending domain.']),
         p('netlify', 'Netlify', ['APP_BASE_URL'], ['Set every variable from .env.example in Netlify.']),
       ],
-      jobs: { rewardfulSync: null, healthCheck: null },
+      jobs: { ledgerJobs: null, healthCheck: null },
     }];
   }
   if (path === '/sitemap.xml') return [200, ''];
@@ -260,6 +303,7 @@ createServer(async (req, res) => {
   }
 
   if (u.pathname.startsWith('/api/')) {
+    u.__body = body;
     const [status, out] = api(u.pathname, u, req.method);
     return send(status, out);
   }

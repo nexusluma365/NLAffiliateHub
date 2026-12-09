@@ -85,6 +85,8 @@ const STATUS_TONE: Record<string, Tone> = {
   ready_for_review: 'sky', approved: 'sky', scheduled: 'indigo', submitted: 'sky', verifying: 'sky', open: 'amber', resolved: 'green', critical: 'red', warning: 'amber', info: 'sky', complete: 'green', incomplete: 'amber',
   pending: 'amber', partially_refunded: 'amber', campaign_conflict: 'amber', received: 'amber', unmatched: 'amber', paused: 'amber',
   refunded: 'red', reversed: 'red', revoked: 'red', failed: 'red', suspended: 'red', rejected: 'red', disputed: 'red',
+  processing: 'indigo', creating: 'slate', canceled: 'slate', removed: 'slate', expired: 'slate', click: 'sky', not_eligible: 'slate',
+  charged_back: 'red', won: 'green', lost: 'red', manual: 'slate', stripe_connect: 'indigo', none: 'amber',
 };
 export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={STATUS_TONE[status] ?? 'slate'}>{status.replace(/_/g, ' ')}</Badge>;

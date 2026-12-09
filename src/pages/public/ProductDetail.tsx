@@ -136,8 +136,8 @@ export default function ProductDetail() {
               ) : (
                 <Link className="btn-primary py-3.5 text-base" to={`/affiliate/signup?product=${p.id}`}>Start Promoting This Product</Link>
               )}
-              {p.sales_page_url && !p.is_sample && (
-                <a className="btn-secondary" href={p.sales_page_url} target="_blank" rel="noopener noreferrer">Preview Sales Page <Icon name="external" className="h-4 w-4" /><span className="sr-only">(opens in a new tab)</span></a>
+              {!p.is_sample && (
+                <a className="btn-secondary" href={p.sales_page_url ?? `/offer/${p.slug}`} target="_blank" rel="noopener noreferrer">Preview Sales Page <Icon name="external" className="h-4 w-4" /><span className="sr-only">(opens in a new tab)</span></a>
               )}
               {!affiliate && !p.is_sample && <p className="text-center text-xs text-mist">Already an affiliate? <Link className="text-glow hover:underline" to={`/affiliate/login?product=${p.id}`}>Log in</Link></p>}
             </div>

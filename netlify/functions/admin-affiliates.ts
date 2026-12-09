@@ -5,7 +5,7 @@ import { assertSameOrigin, handler, json, readJson, requireAdmin, requireUser } 
 import { runtime } from '../../server/runtime';
 import { setAffiliateStatus } from '../../server/services/affiliates';
 
-const body = z.object({ affiliateId: z.string().uuid(), action: z.enum(['approve', 'suspend', 'reject', 'reactivate']) });
+const body = z.object({ affiliateId: z.string().uuid(), action: z.enum(['approve', 'suspend', 'reject', 'reactivate']), reason: z.string().trim().max(500).optional() });
 
 // POST /api/admin/affiliates  { affiliateId, action } -> approve/suspend/reject/reactivate an affiliate
 export default handler(['POST'], async (req) => {
@@ -15,7 +15,7 @@ export default handler(['POST'], async (req) => {
   await requireAdmin(deps.repo, user);
   const parsed = body.safeParse(await readJson(req));
   if (!parsed.success) throw badRequest('Invalid request.');
-  return json(await setAffiliateStatus(deps, user.id, parsed.data.affiliateId, parsed.data.action));
+  return json(await setAffiliateStatus(deps, user.id, parsed.data.affiliateId, parsed.data.action, parsed.data.reason));
 });
 
 export const config: Config = { path: '/api/admin/affiliates' };

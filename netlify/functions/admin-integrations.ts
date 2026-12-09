@@ -5,7 +5,7 @@ import { assertSameOrigin, handler, json, readJson, requireAdmin, requireUser } 
 import { createServiceClient, SupabaseRepo } from '../../server/repo/supabase';
 import { configurationStatus, testIntegration, type ProviderId } from '../../server/services/integrations';
 
-const body = z.object({ provider: z.enum(['supabase', 'stripe', 'rewardful', 'r2', 'resend', 'netlify']) });
+const body = z.object({ provider: z.enum(['supabase', 'stripe', 'r2', 'resend', 'netlify']) });
 
 // GET  /api/admin/integrations -> configuration status per provider (variable NAMES only, never values)
 // POST /api/admin/integrations { provider } -> run a read-only connection test and record the result
@@ -22,11 +22,11 @@ export default handler(['GET', 'POST'], async (req) => {
 
   if (req.method === 'GET') {
     const { data } = await db.from('sync_state').select('key, last_synced_at, last_status, last_error')
-      .or('key.like.integration:%,key.eq.rewardful_commissions,key.eq.health_check');
+      .or('key.like.integration:%,key.eq.ledger_jobs,key.eq.health_check');
     const states = new Map((data ?? []).map((r) => [r.key as string, r]));
     return json({
       providers: configurationStatus(env).map((s) => ({ ...s, lastCheck: states.get(`integration:${s.id}`) ?? null })),
-      jobs: { rewardfulSync: states.get('rewardful_commissions') ?? null, healthCheck: states.get('health_check') ?? null },
+      jobs: { ledgerJobs: states.get('ledger_jobs') ?? null, healthCheck: states.get('health_check') ?? null },
     });
   }
 

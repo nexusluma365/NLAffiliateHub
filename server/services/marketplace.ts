@@ -59,7 +59,8 @@ export function toCard(p: Product): MarketplaceCard {
     featured: p.featured,
     is_sample: p.is_sample,
     published_at: p.published_at ?? null,
-    sales_page_url: p.sales_page_url,
+    // Products without a custom page use the hosted sales page.
+    sales_page_url: p.sales_page_url ?? `/offer/${p.slug}`,
   };
 }
 

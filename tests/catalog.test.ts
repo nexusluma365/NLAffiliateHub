@@ -28,7 +28,6 @@ const baseInput = {
   cta_text: null,
   target_audience: null,
   benefits: [],
-  rewardful_campaign_id: '',
   promo_description: null,
   promo_image_url: '',
   affiliate_instructions: null,
@@ -103,11 +102,25 @@ describe('7. publication validation', () => {
     expect(checks.find((c) => c.key === 'deliverables')!.ok).toBe(false);
   });
 
-  it('blocks publication when the Rewardful campaign pays a different commission', async () => {
+  it('blocks publication with a zero or price-sized commission, or a sales page on a foreign domain', async () => {
     const { deps, repo, product } = await readyProduct();
-    repo.products.get(product.id)!.commission_value = 5000; // campaign pays 40%
-    const { checks } = await validateForPublish(deps, product.id);
-    expect(checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    repo.products.get(product.id)!.commission_type = 'fixed';
+    repo.products.get(product.id)!.commission_value = 4900;
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    repo.products.get(product.id)!.commission_value = 0;
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    Object.assign(repo.products.get(product.id)!, { commission_type: 'percentage', commission_value: 5000, sales_page_url: 'https://other.example/p' });
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    repo.products.get(product.id)!.sales_page_url = null; // default hosted /offer page
+    const tracking = (await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!;
+    expect(tracking).toMatchObject({ ok: true });
+    expect(tracking.message).toContain('/offer/');
+  });
+
+  it('products owned by Nexus Luma need no third-party license document', async () => {
+    const { deps, repo, product } = await readyProduct();
+    repo.licenses.set(product.id, { product_id: product.id, supplier_name: 'Nexus Luma LLC', license_type: 'owned', permitted_uses: '', license_document_key: null, verification_status: 'verified' });
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'license')).toMatchObject({ ok: true, message: 'Owned by Nexus Luma.' });
   });
 
   it('blocks publication when the configured Stripe price disagrees with the product price', async () => {
@@ -154,23 +167,12 @@ describe('10. checkout uses server-validated pricing', () => {
   it('ignores any client-supplied amount and charges the product price', async () => {
     const { deps, repo, stripe } = makeDeps();
     const p = addProduct(repo, { price_cents: 4900 });
-    await createCheckoutSession(deps, { slug: p.slug, price_cents: 1, amount: 1, unit_amount: 1 }, 'client');
-    const params = stripe.sessions[0];
+    await createCheckoutSession(deps, { slug: p.slug, price_cents: 1, amount: 1, unit_amount: 1 }, { clientKey: 'client', cookieHeader: null });
+    const params = stripe.params[0];
     expect(params.line_items![0].price_data!.unit_amount).toBe(4900);
     expect(params.metadata!.product_id).toBe(p.id);
     expect(params.mode).toBe('payment');
     expect(params.customer_creation).toBe('always');
-  });
-
-  it('passes the Rewardful referral as client_reference_id only when it is a valid UUID', async () => {
-    const { deps, repo, stripe } = makeDeps();
-    const p = addProduct(repo);
-    await createCheckoutSession(deps, { slug: p.slug, referral: '7f0a9b3c-1d2e-4f50-8a6b-9c0d1e2f3a4b' }, 'c');
-    await createCheckoutSession(deps, { slug: p.slug, referral: '' }, 'c');
-    await createCheckoutSession(deps, { slug: p.slug, referral: 'x"; drop' }, 'c');
-    await createCheckoutSession(deps, { slug: p.slug }, 'c');
-    expect(stripe.sessions[0].client_reference_id).toBe('7f0a9b3c-1d2e-4f50-8a6b-9c0d1e2f3a4b');
-    expect(stripe.sessions.slice(1).every((session) => !('client_reference_id' in session))).toBe(true);
   });
 
   it('refuses drafts, samples, and Stripe prices that disagree with the product', async () => {
@@ -179,24 +181,24 @@ describe('10. checkout uses server-validated pricing', () => {
     const sample = addProduct(repo, { is_sample: true });
     const mismatched = addProduct(repo, { checkout_configuration_id: 'price_x' });
     stripe.prices.set('price_x', { id: 'price_x', unit_amount: 100, currency: 'usd', active: true, type: 'one_time' });
-    await expect(createCheckoutSession(deps, { slug: draft.slug }, 'c')).rejects.toMatchObject({ status: 404 });
-    await expect(createCheckoutSession(deps, { slug: sample.slug }, 'c')).rejects.toMatchObject({ status: 409 });
-    await expect(createCheckoutSession(deps, { slug: mismatched.slug }, 'c')).rejects.toMatchObject({ code: 'price_mismatch' });
+    await expect(createCheckoutSession(deps, { slug: draft.slug }, { clientKey: 'c', cookieHeader: null })).rejects.toMatchObject({ status: 404 });
+    await expect(createCheckoutSession(deps, { slug: sample.slug }, { clientKey: 'c', cookieHeader: null })).rejects.toMatchObject({ status: 409 });
+    await expect(createCheckoutSession(deps, { slug: mismatched.slug }, { clientKey: 'c', cookieHeader: null })).rejects.toMatchObject({ code: 'price_mismatch' });
   });
 
   it('uses a matching Stripe Price ID when configured', async () => {
     const { deps, repo, stripe } = makeDeps();
     const p = addProduct(repo, { checkout_configuration_id: 'price_ok' });
     stripe.prices.set('price_ok', { id: 'price_ok', unit_amount: 4900, currency: 'usd', active: true, type: 'one_time' });
-    await createCheckoutSession(deps, { slug: p.slug }, 'c');
-    expect(stripe.sessions[0].line_items![0]).toEqual({ price: 'price_ok', quantity: 1 });
+    await createCheckoutSession(deps, { slug: p.slug }, { clientKey: 'c', cookieHeader: null });
+    expect(stripe.params[0].line_items![0]).toEqual({ price: 'price_ok', quantity: 1 });
   });
 
   it('rate limits checkout creation', async () => {
     const { deps, repo } = makeDeps();
     const p = addProduct(repo);
-    for (let i = 0; i < 20; i++) await createCheckoutSession(deps, { slug: p.slug }, 'flood');
-    await expect(createCheckoutSession(deps, { slug: p.slug }, 'flood')).rejects.toMatchObject({ status: 429 });
+    for (let i = 0; i < 20; i++) await createCheckoutSession(deps, { slug: p.slug }, { clientKey: 'flood', cookieHeader: null });
+    await expect(createCheckoutSession(deps, { slug: p.slug }, { clientKey: 'flood', cookieHeader: null })).rejects.toMatchObject({ status: 429 });
   });
 });
 

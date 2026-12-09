@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { PROMO_CHANNELS } from '../../../shared/schemas';
 import { Alert, Field, PageHeader, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { formatDate } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
-import { openRewardfulPortal } from './hooks';
 
 export default function Profile() {
   const { profile, affiliate, refresh } = useAuth();
@@ -46,10 +46,11 @@ export default function Profile() {
       <PageHeader title="Profile & account" />
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       <dl className="card grid grid-cols-2 gap-2 text-sm">
+        <dt className="text-mist">Affiliate ID</dt><dd className="font-mono">{affiliate?.public_id}</dd>
         <dt className="text-mist">Email</dt><dd>{profile?.email}</dd>
         <dt className="text-mist">Affiliate status</dt><dd>{affiliate && <StatusBadge status={affiliate.status} />}</dd>
         <dt className="text-mist">Applied</dt><dd>{formatDate(affiliate?.application_date)}</dd>
-        <dt className="text-mist">Payout setup</dt><dd>{affiliate?.payout_setup_status === 'complete' ? 'Complete' : affiliate?.payout_setup_status === 'not_started' ? 'Not set up' : 'Unknown'}</dd>
+        <dt className="text-mist">Payout method</dt><dd>{affiliate?.payout_method === 'stripe_connect' ? (affiliate.stripe_payouts_enabled ? 'Stripe (enabled)' : 'Stripe (setup incomplete)') : affiliate?.payout_method === 'manual' ? `Manual · ${affiliate.payout_email}` : 'Not set up'}</dd>
       </dl>
       <form className="space-y-4" onSubmit={save}>
         <Field label="Full name" htmlFor="pn"><input id="pn" className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -64,8 +65,8 @@ export default function Profile() {
       </form>
       <div className="card space-y-2">
         <h2 className="h2">Payout details</h2>
-        <p className="muted">Payout methods (PayPal or Wise) are managed securely in the Rewardful affiliate portal.</p>
-        <button className="btn-secondary" disabled={!affiliate?.rewardful_affiliate_id} onClick={() => void openRewardfulPortal().catch((e) => setMsg({ kind: 'error', text: e.message }))}>Manage payout details</button>
+        <p className="muted">Choose between bank deposits through Stripe or payment to your PayPal email.</p>
+        <Link className="btn-secondary" to="/dashboard/payouts">Manage payouts</Link>
       </div>
       <div className="card space-y-3">
         <h2 className="h2">Email notifications</h2>

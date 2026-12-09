@@ -1,220 +1,264 @@
-# Nexus Luma Affiliate Marketplace: handoff guide
+# Nexus Luma Affiliate Hub: setup and launch guide
 
-This guide covers what the platform does, what you still need to set up, how to prove it works end to end, and what is left before launch. Provider-specific details are in [INTEGRATIONS.md](INTEGRATIONS.md). The design work is described in [PHASE2.md](PHASE2.md).
+This guide takes you from the ZIP file to a live site. How the system works is described in [AFFILIATE_SYSTEM.md](AFFILIATE_SYSTEM.md), and what has been tested is in [TESTING.md](TESTING.md).
 
-**Terms used in this guide**
-- **Pending**: a commission that has been earned but is still inside the refund window.
-- **Approved**: the commission is due and can be paid.
-- **Scheduled**: a payout is processing.
-- **Paid**: Rewardful has confirmed the payout.
-- **Reversed**: the commission was cancelled by a refund, chargeback or void.
+**Status.** The code, database, tests and production build are complete. Nothing has yet been run against your real Supabase, Stripe, Cloudflare R2, Resend or Netlify accounts, because no credentials were available. Do the test-mode acceptance test in §8 before taking real orders.
 
 ---
 
-## 1. Status at a glance
+## 1. What you need
 
-Nothing in this project has been run against a live Stripe, Rewardful, Supabase, R2 or Resend account yet. "Implemented" means the code exists and passes automated tests that use stand-ins for those services. It does **not** mean the feature has been verified against the real services.
+- Accounts with Supabase, Stripe, Cloudflare (R2), Resend and Netlify, plus the domain the site will run on.
+- Node.js 22 on your computer (20 works but is deprecated by Supabase). You need it only for the one-time admin script and, optionally, the Supabase CLI.
 
-| Area | Implemented | Needs credentials | Needs external approval | Needs live testing | Blocked or unsupported |
-|---|---|---|---|---|---|
-| Admin product workflow: create, files, Stripe price, Rewardful campaign, license, publish checks | ✅ | Supabase, Stripe, Rewardful, R2 | — | ✅ | Price/commission changes on a live product are locked. To change them, unpublish, edit and republish. Every change is audited. There is no full version history. |
-| Registering an existing R2 file, or uploading a new one | ✅ | R2 | — | ✅ (the CORS rule for browser uploads) | Uploaded files are not scanned for malware |
-| Affiliate signup, email verification, approval (automatic or by an admin) | ✅ | Supabase | Supabase sends the verification email. Custom SMTP is recommended (§3.1). | ✅ | — |
-| Rewardful account creation for each affiliate, without duplicates | ✅ | Rewardful | — | ✅ | — |
-| Tracked link for every product, created automatically (`?via=<token>`) | ✅ | Rewardful | — | ✅ | Rewardful counts visits per affiliate link, not per product |
-| Checkout: server-side price, referral passed to Stripe | ✅ | Stripe, Rewardful | Stripe account activation for live mode | ✅ | — |
-| Orders, download access, refunds, disputes; duplicate webhooks ignored | ✅ | Stripe | — | ✅ | — |
-| "Sale detected — commission verification pending" shown as soon as Stripe confirms payment | ✅ | Stripe, Rewardful | — | ✅ (`Rewardful.affiliate` on your sales pages) | — |
-| Commission shown once Rewardful confirms it; status updates live | ✅ | Supabase (Realtime), Rewardful | — | ✅ | Neither provider guarantees how fast confirmation arrives |
-| Hourly reconciliation for missed webhooks | ✅ | Rewardful | — | ✅ (Netlify scheduled functions) | — |
-| Affiliate dashboard: totals, chart, filters, notifications, per-product sales | ✅ | Supabase | — | ✅ | — |
-| Emails: purchase, refund, welcome, approval, commission earned/reversed/paid, admin alerts | ✅ | Resend | Domain DNS verification in Resend | ✅ | — |
-| Payouts | ✅ Overview page; Paid is shown only after Rewardful confirms the payout | Rewardful | PayPal or Wise payouts enabled on your Rewardful plan | ✅ | **The app never sends money itself.** You approve each payout batch in Rewardful. |
-| Integrations Setup Center with Test Connection buttons | ✅ | — | — | ✅ | The Netlify check reads the site's own settings; it does not call Netlify's API |
-| System Health monitor (alerts, emails, auto-resolve) | ✅ | Supabase, Resend | — | ✅ | — |
-| Security (row-level access rules, admin checks on the server, webhook signatures, audit log) | ✅ | Supabase | — | ✅ (`npm run test:db` against your project) | — |
-| Legal pages (`/terms`, `/privacy`, `/affiliate-agreement`, `/refund-policy`) | Template text | — | **Review by counsel** | — | — |
+## 2. Environment variables (deliverable B)
 
----
+Copy `.env.example`. Every variable is explained there. Where each value comes from:
 
-## 2. How a sale flows through the system
-
-1. **Admin publishes a product.** Admin → Products → Add Product takes you through each step. Publishing is blocked until every check passes: license, file in R2, sales page on a tracked domain, a matching Stripe price, and a Rewardful campaign that pays the advertised commission.
-2. **An affiliate clicks "Promote This Product".** If they aren't signed up, they go to signup and their chosen product is remembered. Once approved, they get the sales page URL plus `?via=<their token>`, with a Copy button in the promotion center.
-3. **A customer opens the link.** `rw.js` runs on every page and Rewardful sets its referral cookie. The cookie persists as the customer browses the site.
-4. **The customer clicks Buy.** The server builds the Stripe Checkout session from the database price and attaches the Rewardful referral (`client_reference_id`). It also stores `Rewardful.affiliate.id` as a hint, which is not trusted for payment.
-5. **Stripe confirms payment** (signed webhook). The server:
-   - records the order;
-   - grants download access;
-   - emails the customer their download link;
-   - records the sale and amount against the affiliate named by the hint, labelled as unverified. The affiliate immediately sees **"Sale detected — commission verification pending"**, live and with a notification.
-6. **Rewardful confirms** (signed webhook, or the hourly sync as a backup):
-   - `referral.converted` confirms the affiliate. If it names a different affiliate than the hint, Rewardful's answer wins.
-   - `commission.created` stores the exact amount and currency in cents. The affiliate sees **"Commission earned — pending approval"** and gets an email.
-7. **Lifecycle.** Rewardful moves the commission from pending to due, and the dashboard shows it as **Approved**. You authorize the payout batch in Rewardful. Rewardful then reports it paid, and the dashboard shows **Paid**. A refund or chargeback shows as **Reversed**. Each change appears live and notifies the affiliate exactly once.
-8. **Monitoring.** Failures raise alerts in Admin → System Health. Critical alerts are also emailed to `ADMIN_ALERT_EMAILS`.
-
----
-
-## 3. Setup (one time)
-
-Use **test mode** for every provider until the acceptance test in §5 passes.
-
-### 3.1 Supabase
-1. Create a project. Copy the URL, the anon key and the service-role key (Project Settings → API).
-2. Apply the migrations in order: `supabase db push`, or paste each file from `supabase/migrations/` into the SQL editor.
-   - `20261208000000_init.sql`
-   - `20261208100000_phase2_marketplace_and_site_content.sql`
-   - `20261209000000_phase3_live_commissions_alerts.sql`
-   - `20261209100000_initial_categories.sql`
-   - `20261209110000_order_stripe_customer_correlation.sql`
-3. In Auth → Providers → Email, turn on **Confirm email**.
-4. In Auth → URL Configuration:
-   - Set the Site URL to your `APP_BASE_URL`.
-   - Add the redirect URLs `https://<site>/affiliate/login` and `https://<site>/affiliate/reset-password`.
-5. **Verification emails:** Supabase's built-in email has a low send limit. Before launch, set Auth → SMTP Settings to Resend's SMTP server (`smtp.resend.com`, port 465, user `resend`, password = a Resend API key). Your verification emails then come from your verified domain.
-6. In Database → Publications, confirm that `supabase_realtime` lists `referral_attributions`, `commission_snapshots`, `affiliate_notifications` and `system_alerts`. The phase 3 migration adds them.
-7. Development only: you can load `supabase/seed.sql` for sample listings. Before launch, remove them with `delete from products where is_sample;`.
-
-### 3.2 Stripe
-1. Developers → API keys: copy the **test** secret key into `STRIPE_SECRET_KEY`.
-2. Developers → Webhooks → Add endpoint: `https://<site>/api/webhooks/stripe`. Select these events:
-   - `checkout.session.completed`
-   - `checkout.session.async_payment_succeeded`
-   - `checkout.session.async_payment_failed`
-   - `checkout.session.expired`
-   - `charge.refunded`
-   - `charge.dispute.created`
-   - `charge.dispute.closed`
-
-   Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
-3. Optionally, create a Product and a one-time Price for each listing and paste the `price_…` ID into the product's Stripe step. The amount must match the listing price exactly; publishing checks this.
-
-### 3.3 Rewardful
-1. Settings → Stripe: connect the **same** Stripe account. Without this, Rewardful never sees your sales.
-2. Company settings: the public tracking key `65777b` is configured for the site build. Keep the **API Secret** in `REWARDFUL_API_SECRET` (server-side only).
-3. Create campaigns whose commission matches your listings. A $97 product paying 50% needs a 50% campaign. Put the default campaign's ID in `REWARDFUL_DEFAULT_CAMPAIGN_ID`. Each affiliate belongs to one campaign, so the simplest setup is one campaign for the whole program.
-4. Set the refund-window / "days until commissions are due" to match your refund policy. This is what holds commissions in **Pending**.
-5. Webhooks → add `https://<site>/api/webhooks/rewardful`. Select these events:
-   - `referral.converted`
-   - `commission.created`, `commission.updated`, `commission.paid`, `commission.voided`
-   - `payout.updated`, `payout.due`, `payout.paid`
-   - `affiliate.updated`
-
-   Copy the signing secret into `REWARDFUL_WEBHOOK_SECRET`.
-6. Set `REWARDFUL_TRACKED_HOSTS` to the hostname(s) of your sales pages, for example `nexusluma.com`. External sales pages must load `rw.js` and start checkout through `POST /api/checkout`. Otherwise they are refused at publish time.
-7. Payouts: enable PayPal mass payouts or Wise in Rewardful, depending on what your plan includes. Affiliates add their payout details in the Rewardful portal, which the dashboard opens through single sign-on.
-
-### 3.4 Cloudflare R2
-1. Create two buckets:
-   - **private**, for deliverables and license documents. Never give it public access.
-   - **public**, for images and promo resources. Give it a custom domain or `r2.dev` URL, and use that URL as `R2_PUBLIC_BASE_URL`.
-2. Create an API token with Object Read & Write, limited to these two buckets.
-3. Add the CORS rule from INTEGRATIONS.md to both buckets so admin uploads from the browser work.
-4. If any paid files are currently in a public bucket, follow [R2_MIGRATION.md](R2_MIGRATION.md).
-
-### 3.5 Resend
-1. Domains → Add your sending domain, for example `mail.nexusluma.com`. Add the DNS records Resend shows and wait for **Verified**.
-2. Create an API key and put it in `RESEND_API_KEY`. A full-access key also lets the Integrations page confirm that the domain is verified.
-3. Set `EMAIL_FROM` (for example `Nexus Luma <orders@mail.nexusluma.com>`), `SUPPORT_EMAIL` and, optionally, `ADMIN_ALERT_EMAILS`.
-
-### 3.6 Netlify
-1. Connect the repository. The build command and functions come from `netlify.toml`.
-2. In Site configuration → Environment variables, add every variable from `.env.example` with scope **All**.
-   - `VITE_*` variables are built into the browser bundle, so **redeploy** after changing them.
-   - `APP_BASE_URL` must be your exact `https://` origin.
-3. Deploy. Then check that Functions lists `rewardful-sync-scheduled` and `health-check-scheduled` as scheduled functions.
-4. Create the first administrator: sign up on the site, verify the email, then run
-
-   `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… ADMIN_EMAILS=you@… npm run provision-admin`.
-5. Open **Admin → Integrations** and click **Test connection** on every provider until all six show **Connected**.
-
----
-
-## 4. Admin guide
-
-| Task | Where |
+| Variable(s) | Where to get it |
 |---|---|
-| Add a product | Admin → Add Product (9 steps). Save the draft early; files can be added only after the first save. |
-| Connect an existing R2 file | Product → Files → **Register an existing file**: enter the object key from the private bucket |
-| Set the Stripe price | Product → Pricing: price, plus an optional Stripe Price ID (must match exactly) |
-| Set the commission | Product → Commission: pick the Rewardful campaign. Publishing checks that the campaign pays the advertised rate. |
-| Publish or unpublish | Product → Review → Publish (the checks run on the server). Unpublish to make changes. |
-| Approve affiliates | Admin → Affiliates → Approve. This creates their Rewardful identity, issues their links and emails them. |
-| See sales and commissions | Admin → Orders, Admin → Commissions, Admin → Analytics |
-| Pay affiliates | Admin → Payouts shows what is due, then **Open Rewardful payouts** to approve the batch. The status changes to Paid automatically once Rewardful confirms. |
-| Promotional resources | Product → Promotion step: headline, captions, email templates, approved claims, promo images |
-| Watch for problems | Admin → System Health. Critical alerts are also emailed. |
-| Check configuration | Admin → Integrations |
-| Site copy and program policy text | Admin → Settings |
+| `APP_BASE_URL` | Your final site address, e.g. `https://affiliates.nexusluma.com`. Affiliate links are built from it. |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (+ the `VITE_` copies) | Supabase → Project Settings → API |
+| `STRIPE_SECRET_KEY` | Stripe → Developers → API keys (start with `sk_test_…`) |
+| `STRIPE_WEBHOOK_SECRET` | Stripe → Developers → Webhooks → your endpoint → Signing secret (§4) |
+| `STRIPE_CONNECT_ENABLED`, `STRIPE_CONNECT_COUNTRY` | Set to `true` after enabling Connect (§4.4) |
+| `STRIPE_AUTOMATIC_TAX` | Set to `true` only after setting up Stripe Tax (§4.5) |
+| `R2_*` | Cloudflare → R2 (§5) |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `SUPPORT_EMAIL` (+ `VITE_SUPPORT_EMAIL`) | resend.com (§6) |
+| `TRACKING_HASH_SECRET` | Any random value: `openssl rand -hex 32` |
+| `AFFILIATE_AUTO_APPROVE` | `true` (instant access) or `false` (you approve each affiliate) |
+| `ADMIN_ALERT_EMAILS` | Where critical alerts go. Defaults to `SUPPORT_EMAIL`. |
 
----
+`VITE_` values are built into the browser code, so they are public. Never put a secret in a `VITE_` variable. After changing a `VITE_` variable, redeploy.
 
-## 5. End-to-end acceptance test
+## 3. Database: Supabase (deliverable C)
 
-Run this on the deployed site in **test mode** with real provider test accounts. Mark each check Pass or Fail with the date.
+1. Create a Supabase project. For best latency, pick a region close to your Netlify functions (US East by default).
+2. **Apply the migrations in filename order.** Use either the Supabase CLI or the SQL editor:
+   - **Supabase CLI:** `supabase link --project-ref <ref>`, then `supabase db push`.
+   - **SQL editor:** paste each file from `supabase/migrations/`, in order, and run it:
+     1. `20261208000000_init.sql`
+     2. `20261208100000_phase2_marketplace_and_site_content.sql`
+     3. `20261209000000_phase3_live_commissions_alerts.sql`
+     4. `20261209100000_initial_categories.sql`
+     5. `20261209110000_order_stripe_customer_correlation.sql`
+     6. `20261210000000_first_party_affiliate_ledger.sql`: the affiliate tracking, ledger and payouts migration
 
-**Setup:** a Rewardful campaign at **50%**, mapped to the product.
+   If an earlier version of this project is already deployed, apply only the files you have not applied yet. Migration 6 is additive: existing affiliates get an `NL-AF-…` ID, and existing data is kept.
+3. **Auth → Providers → Email:** turn on **Confirm email**.
+4. **Auth → URL Configuration:** set the Site URL to `APP_BASE_URL`. Add these redirect URLs:
+   - `https://<site>/affiliate/login`
+   - `https://<site>/affiliate/reset-password`
+5. **Auth → SMTP Settings** (before launch): Supabase's built-in email has a very low hourly limit. Use Resend's SMTP:
 
-**Admin**
-1. Create the product "Acceptance Test Product" at **$97.00** using the 50% campaign.
-2. Upload the deliverable to R2, or register an existing file.
-3. Upload the license document and mark it verified.
-4. Publish. Expected: every check passes and the product appears in /marketplace.
+   | Setting | Value |
+   |---|---|
+   | Host | `smtp.resend.com` |
+   | Port | `465` |
+   | User | `resend` |
+   | Password | a Resend API key |
+   | Sender | your verified domain |
+6. **Auth → Sessions** (optional): JWT expiry of 1 hour is the default. The app refreshes sessions automatically.
+7. **Database → Publications → `supabase_realtime`:** confirm it includes `commissions`, `payouts`, `affiliate_products`, `affiliate_notifications` and `system_alerts`. The migrations add them. They keep dashboards updating live.
+8. **Do not load `supabase/seed.sql` in production.** It contains labelled sample listings for development only. If you loaded it, remove them with `delete from products where is_sample;`.
+9. **Create your first administrator.**
+   1. Sign up on the deployed site with your email and verify it.
+   2. Run on your computer:
+      `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… ADMIN_EMAILS=you@yourdomain.com npm run provision-admin`
+   3. Sign out and back in. **Admin** appears in the menu.
+   4. Create a second admin account as a backup.
 
-**Affiliate** (in a private window)
-5. Click **Promote This Product**, sign up, and verify the email. Expected: you land in that product's promotion center with a link ending in `?via=<token>`.
-6. Copy the link.
+## 4. Payments: Stripe (deliverable D)
 
-**Customer** (in another private window, so the affiliate's own session doesn't interfere)
-7. Open the copied link and click Buy. Pay with card `4242 4242 4242 4242`.
-8. Expected: the success page shows the order as paid, and the purchase email arrives through Resend.
-9. Open the download link. Expected: the file downloads through a temporary signed link.
+### 4.1 API keys
+Developers → API keys. Use **test** keys (`sk_test_…`) until §8 passes, then switch to live keys and repeat §4.2 in live mode.
 
-**System**, with the affiliate dashboard left open and **not refreshed**
-10. Within moments of payment, the dashboard shows **"Sale detected — commission verification pending"** with a $97.00 sale, and the bell shows a new notification.
-11. When Rewardful's webhook arrives (timing is up to Rewardful), the dashboard shows **"Commission earned — pending approval"** for **$48.50**, and the affiliate gets an email.
+### 4.2 Webhook endpoint
+Developers → Webhooks → **Add endpoint**.
 
-    The amount always comes from Rewardful. If your campaign calculates commission on a different base (for example after Stripe fees or tax), record what Rewardful reports. Don't change the database to match $48.50.
-12. Admin → Orders shows the order. Admin → Commissions shows the commission. Admin → System Health has no open alerts for it.
+- **URL:** `https://<site>/api/webhooks/stripe`
+- **Events:**
+  - `checkout.session.completed`
+  - `checkout.session.async_payment_succeeded`
+  - `checkout.session.async_payment_failed`
+  - `checkout.session.expired`
+  - `payment_intent.payment_failed`
+  - `charge.refunded`
+  - `charge.dispute.created`
+  - `charge.dispute.closed`
+  - `transfer.reversed`
+- **Signing secret:** copy it into `STRIPE_WEBHOOK_SECRET`.
 
-**Refund**
-13. In Stripe, fully refund the payment.
-14. Expected:
-    - the order shows `refunded` and download access ends;
-    - the customer receives a refund email;
-    - Rewardful voids the commission, and the dashboard shows **Reversed** live, with a reversal email;
-    - there is still exactly one order, one access record and one commission row in Supabase (Table editor);
-    - resending the same webhook from Stripe changes nothing.
+Test-mode and live-mode endpoints have different secrets.
 
----
+### 4.3 Products, prices and checkout
+You do not need to create anything in Stripe. Checkout charges the price set in Admin → Products, which is the one canonical configuration per product.
 
-## 6. Test report
+Optionally, you can create a Stripe Product with a one-time Price and paste its `price_…` ID into the product's **Sales Page & Checkout** step. The amount must match the listing exactly; publishing and checkout both verify this. Promotion codes are disabled, so affiliates cannot discount their own sales.
 
-| Suite | What it covers | Type | Result (this delivery) |
-|---|---|---|---|
-| `npm test` (Vitest, 89 tests) | Registration, duplicate accounts, approval, Rewardful account creation, product selection, unique links, checkout, payment, correct affiliate and product attribution, commission amount and status, "sale detected", notifications and emails exactly once, refunds and reversals, duplicate webhooks, provider failures, reconciliation, download authorization, publish checks, health alerts, integration status, registering existing R2 files | **Stand-ins for providers** (they follow each provider's documentation) | 89 passed |
-| `npm run test:db` | Migrations and seed on real PostgreSQL. Access-rule isolation (affiliates, customers, admin), triggers, alert functions, the notification read function, the rule that a hinted affiliate can never be marked confirmed, and the Realtime publication | Real PostgreSQL with Supabase stand-ins | See the delivery note |
-| `npm run typecheck`, `npm run build` | Browser and server type safety, production bundle, prerendered pages | Static | Passed |
-| `npm run test:ui` | Layout at 375/768/1024/1440px on 22 pages | Browser, sample data | From phase 2 |
-| Demo walkthrough (`npm run dev:demo`) | New pages: Overview totals and chart, live sale entries, bell, commission filters, promotion-center sales, profile email setting, admin Payouts, Integrations and System Health | Browser, demo backend | No console errors; no horizontal overflow at 375px |
-| Live provider tests | The §5 acceptance test | **Real test-mode accounts** | **Not run yet: needs credentials** |
+### 4.4 Affiliate payouts (optional but recommended): Stripe Connect
+1. Stripe → **Connect** → Get started. Choose **Platform or marketplace** and **Express** accounts. Complete the platform profile, including your branding and support email.
+2. Set `STRIPE_CONNECT_ENABLED=true` (and `STRIPE_CONNECT_COUNTRY`, default `US`), then redeploy.
+3. Affiliates open **Dashboard → Payouts → Set up Stripe payouts**. Stripe collects their identity and bank details; you never see them.
+4. To pay affiliates, go to **Admin → Payouts → Run payouts**. Transfers come from your Stripe **available** balance, so keep enough funds available. Card payments become available after Stripe's payout delay.
 
-Realtime updates are pushed by Supabase and can only be checked against a real project (§5, step 10). The demo also refreshes every 60 seconds as a fallback.
+Without Connect, affiliates enter a PayPal (or other) payout email. You pay them yourself, then click **Mark paid** and enter the reference. Stripe Connect has per-account and per-payout fees; see Stripe's pricing page.
 
----
+### 4.5 Sales tax (optional)
+To collect US sales tax or VAT:
 
-## 7. Production launch checklist
+1. Set up **Stripe Tax**: add your registrations and set a product tax code for digital goods.
+2. Set `STRIPE_AUTOMATIC_TAX=true`.
 
-- [ ] All six providers show **Connected** in Admin → Integrations (with live keys).
-- [ ] §5 acceptance test passed in test mode, then repeated once in live mode with a real low-value purchase that you refund.
-- [ ] Stripe and Rewardful webhooks recreated for **live mode**, and the live signing secrets set.
-- [ ] Rewardful refund window matches the published refund policy.
-- [ ] Resend domain verified; Supabase Auth set to use Resend SMTP.
-- [ ] No paid files in public buckets ([R2_MIGRATION.md](R2_MIGRATION.md)).
-- [ ] Sample listings removed: `delete from products where is_sample;`
-- [ ] Legal pages reviewed by counsel; program text filled in under Admin → Settings.
-- [ ] `ADMIN_ALERT_EMAILS` set; System Health has no open critical alerts.
-- [ ] Both scheduled functions ran in the last hour (the Integrations page shows when they last ran).
-- [ ] A second administrator account exists (so you can't be locked out).
-- [ ] Sitemap submitted in Google Search Console.
+Customers then enter their address at checkout. Tax is recorded separately and excluded from commissions and from net revenue. Get tax advice on where you must register.
+
+## 5. Digital delivery: Cloudflare R2 (deliverable E)
+
+1. Use or create two buckets:
+   - **Private** (`R2_PRIVATE_BUCKET`): paid product files. Turn **public access OFF**. Customers receive signed links that expire after `DOWNLOAD_URL_TTL_SECONDS` (default 5 minutes). A new link is generated each time they click Download.
+   - **Public** (`R2_PUBLIC_BUCKET`): product images and promo resources. Connect a custom domain or the r2.dev URL, and use that URL as `R2_PUBLIC_BASE_URL`.
+2. **R2 → Manage API tokens → Create token:** Object Read & Write, limited to these two buckets. Copy the Account ID, Access Key ID and Secret.
+3. **CORS** (both buckets, for uploads from the admin page):
+   `[{"AllowedOrigins":["https://<site>"],"AllowedMethods":["PUT"],"AllowedHeaders":["content-type"],"MaxAgeSeconds":3600}]`
+4. **Connect your existing product files.** For each product, open Admin → Products → Edit → **Images & Files** → *Register an existing file*, and enter the object key from the private bucket, e.g. `products/smart-credit/playbook.pdf`. The server checks the file exists with a HEAD request and records its size.
+5. **If paid files are currently in a public bucket**, anyone with the URL can download them without paying. Move them to the private bucket and turn off public access; see [R2_MIGRATION.md](R2_MIGRATION.md). Publishing refuses deliverables that are not in the private bucket.
+
+## 6. Email: Resend
+
+1. Domains → add your sending domain, e.g. `mail.nexusluma.com`. Add the DNS records Resend shows, and wait until the domain shows **Verified**.
+2. Create an API key and put it in `RESEND_API_KEY`. Set `EMAIL_FROM` to an address on the verified domain.
+
+Emails the platform sends:
+
+| Recipient | Emails |
+|---|---|
+| Customers | Purchase and download link, refund notice, recovered links |
+| Affiliates | Welcome, approval, commission earned, reversed, payout sent |
+| Admins | Critical alerts |
+
+Affiliates can turn off commission emails in their profile.
+
+## 7. Hosting: Netlify (deliverable F)
+
+`netlify.toml` already contains the build settings:
+
+| Setting | Value |
+|---|---|
+| Build command | `npm run build` |
+| Publish directory | `dist` |
+| Functions directory | `netlify/functions` (esbuild) |
+| Edge functions directory | `netlify/edge-functions` |
+| Node version | 22 (required by the Supabase client; Netlify Functions run on it too) |
+
+Deploy steps:
+1. **Add new site → Import from Git**, using your repository (recommended for redeploys). Alternatively, **Deploy manually**: unzip the package, run `npm ci && npm run build`, then `netlify deploy --prod`. Drag-and-drop of `dist` alone will **not** deploy the server functions.
+2. Site configuration → **Environment variables**: add every variable from `.env.example` with scope **All**.
+3. Trigger the deploy.
+4. In **Functions**, confirm that `ledger-scheduled` and `health-check-scheduled` are listed as **scheduled** (hourly).
+5. **Domain management:** add your domain and enable HTTPS. Make sure `APP_BASE_URL` matches it exactly, then redeploy.
+6. Register the Stripe webhook on the final domain (§4.2).
+7. Sign in as admin → **Admin → Integrations** → run **Test connection** on each service until all show **Connected**.
+8. **Monitoring:** point an uptime monitor at `https://<site>/api/health`.
+   - It returns 200 when the configuration and database are fine.
+   - It returns 503 otherwise.
+   - It reports `degraded` if the hourly job has not run for 3 hours.
+
+   Critical problems are also emailed to `ADMIN_ALERT_EMAILS` and listed in Admin → System Health. Function logs are structured JSON with secrets redacted (Netlify → Logs → Functions).
+
+Server routes:
+
+| Route | Purpose |
+|---|---|
+| `/go/*` | Tracking redirect |
+| `/api/checkout` | Start a Stripe Checkout Session |
+| `/api/webhooks/stripe` | Stripe webhook |
+| `/api/download`, `/api/order-status`, `/api/order/resend`, `/api/order/recover` | Customer order status and downloads |
+| `/api/affiliate/*` | Affiliate onboarding, products and payout settings |
+| `/api/admin/*` | Admin actions |
+| `/api/health` | Health probe |
+| `/sitemap.xml` | Sitemap |
+
+The SPA fallback `/* → /index.html` applies only to paths with no function.
+
+## 8. Acceptance test (live services, Stripe **test** mode)
+
+Run this on the deployed site. Use three browser profiles (admin, affiliate, customer) so their cookies do not mix. Record Pass or Fail for each step.
+
+**A. Affiliate registration**
+1. Sign up as an affiliate.
+2. Click the verification email link.
+3. Log in. You should land on the dashboard and see your `NL-AF-…` ID.
+4. Log out and log in again.
+5. Use **Forgot password**, follow the email, set a new password, and log in with it.
+
+**Admin product setup** (before B)
+6. Create "Smart Credit DIY Playbook" at $97 with 50% commission:
+   - Licensing step: *Mark as owned by Nexus Luma*.
+   - Register the R2 file.
+   - Publish.
+7. Create a second product with a different commission, e.g. $1,027 at 30%, and publish it.
+
+**B. Product selection**
+8. As the affiliate, promote product 1, then product 2. Both links appear: `/go/<slug>?ref=NL-AF-…`.
+9. Open a third product. Expected: "2 of 2" and a **Replace** picker. Promoting without choosing a product to replace is not possible.
+10. Replace product 2 with product 3. Product 2 appears under *Previously promoted*.
+
+**C. Referral**
+11. In the customer profile, open the product 1 link. Expected:
+    - the sales page loads;
+    - the affiliate's dashboard shows the click within about 30 seconds, without a refresh.
+12. Click **Get Instant Access**. Stripe Checkout shows $97.00.
+
+**D. Successful purchase**
+13. Pay with card `4242 4242 4242 4242`. Expected:
+    - the thank-you page shows **Payment confirmed** and a **Download Product** button that downloads the file;
+    - the purchase email arrives with a working link.
+14. Check the records:
+    - Admin → Orders shows exactly one order, with the Stripe fee and the affiliate ID;
+    - Admin → Commissions shows $48.50 **pending**;
+    - the affiliate dashboard shows the sale and a $48.50 pending commission live, plus an email;
+    - Admin → Overview shows the gross sale, the fee and the net revenue.
+
+**E. Failed or cancelled payment**
+15. Start checkout and click back or cancel. The cancel page offers a return to the offer, and no order is created.
+16. Pay with `4000 0000 0000 0002` (declined). Stripe shows the error, and no order, commission or download is created.
+
+**F. Refund**
+17. In Stripe, refund the payment from step 13. Expected:
+    - the order shows **refunded**;
+    - the download link stops working;
+    - the commission shows **Reversed**;
+    - the customer receives a refund email.
+18. In Stripe → Webhooks, click **Resend** on the refund event. Nothing changes; there are still one order and one commission.
+
+**Payout**
+19. For speed, set the holding period to 0 days in Admin → Settings and make a new test purchase. Within the hour, or after the `ledger-scheduled` function runs, the commission becomes **approved**.
+20. As the affiliate, set up payouts (Stripe Connect test onboarding, or a manual email).
+21. In **Admin → Payouts → Run payouts**:
+    - Connect: the payout shows **paid** with a `tr_…` transfer.
+    - Manual: click **Mark paid** and enter a reference.
+
+    The affiliate sees the payout in Dashboard → Payouts. Set the holding period back to 30 days.
+
+**G. Security spot checks**
+22. While logged in as the affiliate, open `/admin`. Expected: *access denied*.
+23. Send the webhook URL a POST with no signature. Expected: 400.
+24. Open `/order/<order-id>/download` without a token. Expected: no access.
+
+Then switch to live keys, re-register the webhook in live mode, make one real low-value purchase, and refund it.
+
+## 9. Remaining actions that need your own accounts (deliverable H)
+
+- [ ] Create the Supabase project, apply the migrations (§3.2), and set the Auth settings, redirect URLs and SMTP (§3.3–3.5).
+- [ ] Enter all environment variables in Netlify (§2, §7) and deploy.
+- [ ] Point your domain's DNS at Netlify and set `APP_BASE_URL` to the final https origin.
+- [ ] Add the Stripe webhook endpoint and copy its signing secret, first in test mode, then in live mode (§4.2).
+- [ ] Optional: enable Stripe Connect (Express) and set `STRIPE_CONNECT_ENABLED=true` (§4.4). Optional: Stripe Tax (§4.5).
+- [ ] Create the R2 API token, set CORS, register each product's private file, and make sure no paid file is in a public bucket (§5).
+- [ ] Verify your Resend sending domain through DNS (§6).
+- [ ] Sign up, then run `npm run provision-admin` for your admin account and a backup admin (§3.9).
+- [ ] Create your real products in Admin → Products, mark them owned, and publish them.
+- [ ] Review the legal pages with counsel, filling in the bracketed placeholders: privacy retention, payout schedule, refund policy.
+- [ ] Run the §8 acceptance test in test mode, then one live purchase and refund.
+- [ ] Add an uptime monitor for `/api/health`, and set `ADMIN_ALERT_EMAILS`.
+- [ ] Cancel the Rewardful subscription. It is no longer used.

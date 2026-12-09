@@ -1,35 +1,33 @@
 import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSeo } from '../../lib/seo';
 import { Alert, Spinner } from '../../components/ui';
 import { api, ApiError } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/format';
 
 interface Info { productName: string; files: { id: string; fileName: string; size: number }[]; downloadsUsed: number; maxDownloads: number | null; expiresAt: string | null }
+type Credentials = { token?: string; sessionId?: string };
 
-export default function OrderDownload() {
-  useSeo({ title: 'Your download', noindex: true });
-  const { id } = useParams();
-  const [params, setParams] = useSearchParams();
-  // Keep the token in memory and strip it from the address bar / history.
-  const [token] = useState(() => params.get('token') ?? undefined);
+const SUPPORT = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined;
+
+/** Files of one purchase with short-lived signed download buttons. Used by the email link and the thank-you page. */
+export function DownloadPanel({ orderId, credentials }: { orderId: string; credentials: Credentials }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
-    if (params.get('token')) setParams({}, { replace: true });
-    api<Info>('/api/download', { body: { orderId: id, token } })
+    api<Info>('/api/download', { body: { orderId, ...credentials } })
       .then((r) => setInfo({ ...r, files: r.files ?? [] }))
-      .catch((e: ApiError) => setError(e.message));
+      .catch((e: ApiError) => setError(e.status === 404 ? 'This download link is invalid or has been replaced by a newer one.' : e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, token]);
+  }, [orderId, credentials.token, credentials.sessionId]);
 
   const download = async (assetId: string) => {
     setBusy(assetId);
     setError(null);
     try {
-      const { url } = await api<{ url: string }>('/api/download', { body: { orderId: id, token, assetId } });
+      const { url } = await api<{ url: string }>('/api/download', { body: { orderId, ...credentials, assetId } });
       window.location.assign(url); // short-lived signed URL
       setInfo((i) => (i ? { ...i, downloadsUsed: i.downloadsUsed + 1 } : i));
     } catch (e) {
@@ -39,27 +37,54 @@ export default function OrderDownload() {
     }
   };
 
+  if (error) {
+    return (
+      <Alert kind="error">
+        {error} <Link className="font-semibold underline" to="/order/recover">Email me a new link</Link>
+        {SUPPORT ? <> or contact <a className="underline" href={`mailto:${SUPPORT}`}>{SUPPORT}</a></> : null}.
+      </Alert>
+    );
+  }
+  if (!info) return <Spinner label="Loading your files…" />;
+  return (
+    <div className="space-y-3">
+      <p className="text-white/85">{info.productName}</p>
+      {info.files.length === 0 ? (
+        <Alert kind="warning">Your files are being prepared. Please try again shortly or contact support.</Alert>
+      ) : (
+        <ul className="card divide-y divide-line p-0">
+          {info.files.map((f) => (
+            <li key={f.id} className="flex items-center justify-between gap-3 p-3">
+              <span className="min-w-0 truncate text-sm">{f.fileName} <span className="text-mist/70">({formatBytes(f.size)})</span></span>
+              <button className="btn-primary shrink-0" disabled={busy === f.id} aria-busy={busy === f.id} onClick={() => void download(f.id)}>{busy === f.id ? 'Preparing…' : 'Download Product'}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted">
+        Downloads used: {info.downloadsUsed}{info.maxDownloads ? ` of ${info.maxDownloads}` : ''}.{' '}
+        {info.expiresAt ? `Access ends ${formatDate(info.expiresAt)}.` : ''} Each download link works for a few minutes — if a download fails or stalls, press the button again for a fresh link.
+      </p>
+    </div>
+  );
+}
+
+export default function OrderDownload() {
+  useSeo({ title: 'Your download', noindex: true });
+  const { id = '' } = useParams();
+  const [params, setParams] = useSearchParams();
+  // Keep the token in memory and strip it from the address bar / history.
+  const [token] = useState(() => params.get('token') ?? undefined);
+  useEffect(() => {
+    if (params.get('token')) setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="mx-auto max-w-xl space-y-5 py-6">
       <h1 className="display text-3xl sm:text-4xl">Your download</h1>
-      {error && <Alert kind="error">{error} If you need help, use the contact page with your order email.</Alert>}
-      {!info && !error && <Spinner />}
-      {info && (
-        <>
-          <p className="text-white/85">{info.productName}</p>
-          <ul className="card divide-y divide-line p-0">
-            {info.files.map((f) => (
-              <li key={f.id} className="flex items-center justify-between gap-3 p-3">
-                <span className="text-sm">{f.fileName} <span className="text-mist/70">({formatBytes(f.size)})</span></span>
-                <button className="btn-primary" disabled={busy === f.id} onClick={() => void download(f.id)}>{busy === f.id ? 'Preparing…' : 'Download'}</button>
-              </li>
-            ))}
-          </ul>
-          <p className="muted">
-            Downloads used: {info.downloadsUsed}{info.maxDownloads ? ` of ${info.maxDownloads}` : ''}.{' '}
-            {info.expiresAt ? `Access ends ${formatDate(info.expiresAt)}.` : ''} Each download link expires a few minutes after it is generated — return here for a new one.
-          </p>
-        </>
+      {token ? <DownloadPanel orderId={id} credentials={{ token }} /> : (
+        <Alert kind="info">Open the download link from your purchase email, or <Link className="font-semibold underline" to="/order/recover">have a new link emailed to you</Link>.</Alert>
       )}
     </div>
   );

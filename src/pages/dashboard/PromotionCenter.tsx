@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { COMMISSION_STATUS_LABELS } from '../../../shared/commissionStatus';
 import { Icon } from '../../components/icons';
 import { ProductCover } from '../../components/MarketplaceBrowser';
-import { Alert, Badge, CommissionBadge, CopyButton, EmptyState, PageHeader, Skeleton, Stat, Tabs, Unavailable } from '../../components/ui';
-import { api } from '../../lib/api';
+import { Alert, Badge, CommissionBadge, CopyButton, EmptyState, PageHeader, Skeleton, Stat, Tabs } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { estimateCommissionCents, formatBytes, formatCommission, formatDate, formatMoney } from '../../lib/format';
 import { forgetProduct } from '../../lib/selection';
 import { useSiteContent } from '../../lib/siteContent';
 import { supabase } from '../../lib/supabase';
-import type { AssetRow, CommissionRow, Enrollment, ProductRow } from '../../lib/types';
-import { openRewardfulPortal, SALE_LABEL, sumBy, useCommissions, useSales } from './hooks';
+import type { AssetRow, ProductRow } from '../../lib/types';
+import { conversionRate, removeProduct, selectProduct, sumBy, useCommissions, useProgramSettings, useSelections, useStats } from './hooks';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const publicUrl = (key: string) => {
@@ -21,74 +20,63 @@ const publicUrl = (key: string) => {
 
 export default function PromotionCenter() {
   const { id = '' } = useParams();
-  const { affiliate, refresh: refreshAuth } = useAuth();
+  const { affiliate } = useAuth();
   const { program } = useSiteContent();
+  const settings = useProgramSettings();
+  const { rows: selections, active } = useSelections();
+  const { stats } = useStats(30);
+  const { rows: allCommissions } = useCommissions();
   const [product, setProduct] = useState<ProductRow | null | undefined>(undefined);
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [promoAssets, setPromoAssets] = useState<AssetRow[]>([]);
-  const [commissions, setCommissions] = useState<CommissionRow[]>([]);
-  const [perf, setPerf] = useState<{ conversions: number; refunded: number } | null>(null);
-  const [syncedAt, setSyncedAt] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: 'error' | 'warning' | 'info'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'error' | 'warning' | 'info' | 'success'; text: string } | null>(null);
   const [working, setWorking] = useState(false);
+  const [replaceId, setReplaceId] = useState('');
 
-  const loadEnrollment = useCallback(async () => {
-    const { data } = await supabase.from('affiliate_products').select('*').eq('product_id', id).maybeSingle();
-    setEnrollment((data as Enrollment) ?? null);
-    return (data as Enrollment) ?? null;
+  useEffect(() => {
+    if (!UUID.test(id)) return setProduct(null);
+    forgetProduct();
+    (async () => {
+      const { data } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
+      setProduct((data as ProductRow) ?? null);
+      if (!data) return;
+      const assets = await supabase.from('product_assets').select('*').eq('product_id', id).in('asset_type', ['promo_image', 'marketing_resource']);
+      setPromoAssets((assets.data as AssetRow[]) ?? []);
+    })();
   }, [id]);
 
-  // Server-side enrollment: provisions the Rewardful identity if needed and creates the tracked link.
-  const enroll = useCallback(async () => {
+  const enrollment = selections?.find((s) => s.product_id === id) ?? null;
+  const isActive = enrollment?.enrollment_status === 'active';
+  const max = settings?.max_products_per_affiliate ?? 2;
+  const others = (active ?? []).filter((s) => s.product_id !== id);
+  const full = others.length >= max;
+  const commissions = (allCommissions ?? []).filter((c) => c.product_id === id);
+  const perf = stats?.products.find((p) => p.product_id === id);
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
     setWorking(true);
     setNotice(null);
     try {
-      const res = await api<{ status: string }>('/api/affiliate/onboard', { body: { productId: id } });
-      forgetProduct();
-      if (res.status === 'pending_approval') setNotice({ kind: 'info', text: 'Your application is under review. This product is saved and your link will appear here once you are approved.' });
-      else if (res.status === 'provisioning_failed') setNotice({ kind: 'warning', text: 'We could not reach the affiliate tracking platform. Please try again in a moment.' });
-      else if (res.status === 'email_unverified') setNotice({ kind: 'warning', text: 'Verify your email address to receive promotional links.' });
-      else if (res.status === 'suspended') setNotice({ kind: 'error', text: 'Your affiliate account is not active.' });
-      await refreshAuth();
-      await loadEnrollment();
+      await fn();
+      setNotice({ kind: 'success', text: ok });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });
     } finally {
       setWorking(false);
     }
-  }, [id, loadEnrollment, refreshAuth]);
-
-  useEffect(() => {
-    if (!UUID.test(id)) return setProduct(null);
-    (async () => {
-      const { data } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
-      setProduct((data as ProductRow) ?? null);
-      if (!data) return;
-      const [assets, comm, perfRes, state] = await Promise.all([
-        supabase.from('product_assets').select('*').eq('product_id', id).in('asset_type', ['promo_image', 'marketing_resource']),
-        supabase.from('commission_snapshots').select('*').eq('product_id', id),
-        supabase.rpc('affiliate_product_performance', { p_product_id: id }),
-        supabase.from('sync_state').select('last_synced_at').eq('key', 'rewardful_commissions').maybeSingle(),
-      ]);
-      setPromoAssets((assets.data as AssetRow[]) ?? []);
-      setCommissions((comm.data as CommissionRow[]) ?? []);
-      const p = (perfRes.data as { conversions: number; refunded: number }[] | null)?.[0];
-      setPerf(p ? { conversions: Number(p.conversions), refunded: Number(p.refunded) } : { conversions: 0, refunded: 0 });
-      setSyncedAt((state.data?.last_synced_at as string) ?? null);
-      const existing = await loadEnrollment();
-      if (!existing?.referral_url && !(data as ProductRow).is_sample) await enroll();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  };
+  const promote = () => run(() => selectProduct(id, full ? replaceId : undefined), 'Your tracking link is ready. Copy it below and start sharing.');
+  const stop = () => {
+    if (!window.confirm('Stop promoting this product? Your link stops earning new commissions. Past clicks, sales and commissions are kept.')) return;
+    void run(() => removeProduct(id), 'You stopped promoting this product. Your history is kept.');
+  };
 
   if (product === undefined)
     return <div className="space-y-6" aria-busy="true"><Skeleton className="h-28 w-full rounded-2xl" /><Skeleton className="h-40 w-full rounded-2xl" /><Skeleton className="h-64 w-full rounded-2xl" /></div>;
   if (product === null) return <Alert kind="error">This product is not available for promotion.</Alert>;
 
-  const link = enrollment?.referral_url ?? null;
+  const link = isActive ? enrollment?.referral_url ?? null : null;
   const withLink = (t: string) => t.replace(/\{\{\s*link\s*\}\}/g, link ?? '[your link]');
   const est = estimateCommissionCents(product.price_cents, product.commission_type, product.commission_value);
-  const lastSync = commissions.reduce<string | null>((a, c) => (!a || c.last_synced_at > a ? c.last_synced_at : a), null) ?? syncedAt;
   const images = [
     ...(product.promo_image_url ? [{ id: 'promo', name: 'Promotional image', url: product.promo_image_url, size: null as number | null, mime: 'image/*' }] : []),
     ...promoAssets.map((a) => ({ id: a.id, name: a.file_name, url: publicUrl(a.storage_key), size: a.file_size, mime: a.mime_type })),
@@ -176,23 +164,44 @@ export default function PromotionCenter() {
         {link ? (
           <>
             <div className="mt-4 flex flex-col gap-2 lg:flex-row">
-              <label htmlFor="ref-link" className="sr-only">Your tracked affiliate link</label>
+              <label htmlFor="ref-link" className="sr-only">Your tracking link</label>
               <input id="ref-link" readOnly className="input flex-1 font-mono text-[13px] text-sky" value={link} onFocus={(e) => e.currentTarget.select()} />
               <div className="flex flex-col gap-2 sm:flex-row">
-                <CopyButton text={link} label="Copy Link" copiedLabel="Copied" className="btn-primary flex-1 lg:flex-none" toastText="Your tracked link is on the clipboard" />
-                <a className="btn-secondary flex-1 lg:flex-none" href={product.sales_page_url ?? link} target="_blank" rel="noopener noreferrer">Open Sales Page <Icon name="external" className="h-4 w-4" /><span className="sr-only">(opens in a new tab, untracked)</span></a>
+                <CopyButton text={link} label="Copy Link" copiedLabel="Copied" className="btn-primary flex-1 lg:flex-none" toastText="Your tracking link is on the clipboard" />
+                <a className="btn-secondary flex-1 lg:flex-none" href={product.sales_page_url ?? `/offer/${product.slug}`} target="_blank" rel="noopener noreferrer">Preview Sales Page <Icon name="external" className="h-4 w-4" /><span className="sr-only">(opens in a new tab, untracked)</span></a>
               </div>
             </div>
-            <p className="mt-3 text-xs text-mist">Share the copied link — visits through it are tracked by Rewardful. “Open Sales Page” opens the page without your tracking so your own visits don't count.</p>
+            <p className="mt-3 text-xs text-mist">
+              Affiliate ID <span className="font-mono text-white">{affiliate?.public_id}</span>. Visitors who click your link are credited to you for {settings?.attribution_window_days ?? 30} days (last click wins).
+              “Preview Sales Page” opens the page without your tracking so your own visits don't count.
+            </p>
+            <button className="btn-ghost btn-sm mt-3 px-0 text-red-200" disabled={working} onClick={stop}>Stop promoting this product</button>
           </>
-        ) : enrollment?.enrollment_status === 'campaign_conflict' ? (
-          <div className="mt-4"><Alert kind="warning">This product uses a different commission campaign from your affiliate account, so we can't issue a link with accurate terms yet. <Link className="underline" to="/contact">Contact support</Link> to be moved to the correct campaign.</Alert></div>
         ) : product.is_sample ? (
           <div className="mt-4"><Alert kind="info">Sample listings cannot be promoted.</Alert></div>
+        ) : product.status !== 'published' ? (
+          <div className="mt-4"><Alert kind="info">This product is not available for new promotions.</Alert></div>
+        ) : affiliate?.status !== 'active' ? (
+          <div className="mt-4"><Alert kind="info">Your affiliate account must be active before you can promote products.</Alert></div>
         ) : (
-          <div className="mt-4 flex flex-wrap items-center gap-3" role="status">
-            {working ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-glow" aria-hidden /><span className="text-sm text-mist">Preparing your tracked link…</span></> : <span className="text-sm text-mist">Your link is not available yet.</span>}
-            {!working && affiliate?.status === 'active' && <button className="btn-secondary btn-sm" onClick={() => void enroll()}><Icon name="refresh" className="h-4 w-4" />Retry</button>}
+          <div className="mt-4 space-y-3">
+            <p className="text-sm text-white/85">
+              You can promote up to {max} products at a time ({others.length} of {max} selected).
+              {enrollment?.enrollment_status === 'removed' && ' You promoted this product before — your history is kept.'}
+            </p>
+            {full && (
+              <div className="max-w-md">
+                <label htmlFor="replace" className="label">Both slots are in use. Replace:</label>
+                <select id="replace" className="input" value={replaceId} onChange={(e) => setReplaceId(e.target.value)}>
+                  <option value="">Choose a product to replace…</option>
+                  {others.map((o) => <option key={o.product_id} value={o.product_id}>{o.products?.name ?? 'Product'}</option>)}
+                </select>
+                <p className="mt-1 text-xs text-mist">The replaced product's past clicks, sales and commissions are kept.</p>
+              </div>
+            )}
+            <button className="btn-primary" disabled={working || !settings || (full && !replaceId)} aria-busy={working} onClick={() => void promote()}>
+              {working ? 'Creating your link…' : full ? 'Replace and promote this product' : 'Promote this product'}
+            </button>
           </div>
         )}
       </section>
@@ -205,20 +214,38 @@ export default function PromotionCenter() {
 
       {/* SECTION 3 — PERFORMANCE */}
       <section aria-labelledby="perf-title">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 id="perf-title" className="h2">Product performance</h2>
-          <button className="btn-ghost btn-sm" disabled={!affiliate?.rewardful_affiliate_id} onClick={() => void openRewardfulPortal().catch((e) => setNotice({ kind: 'error', text: e.message }))}>Open Rewardful portal <Icon name="external" className="h-4 w-4" /></button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Stat label="Referral visits" value={<Unavailable>Not tracked per product</Unavailable>} hint="Rewardful counts visits per link — see Analytics." />
-          <Stat label="Attributed conversions" value={perf ? perf.conversions : <Skeleton className="h-7 w-10" />} hint={perf?.refunded ? `${perf.refunded} later refunded` : 'Confirmed by Rewardful'} />
-          <Stat label="Gross commission" value={formatMoney(sumBy(commissions, ['pending', 'approved', 'scheduled', 'paid']), product.currency)} />
+        <h2 id="perf-title" className="h2 mb-4">Product performance</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label="Clicks" value={stats ? perf?.clicks ?? 0 : <Skeleton className="h-7 w-10" />} hint={stats ? `${perf?.unique_clicks ?? 0} unique` : undefined} />
+          <Stat label="Confirmed sales" value={stats ? perf?.orders ?? 0 : <Skeleton className="h-7 w-10" />} hint="Payment confirmed by Stripe" />
+          <Stat label="Conversion rate" value={stats ? conversionRate(perf?.orders ?? 0, perf?.unique_clicks ?? 0) : <Skeleton className="h-7 w-10" />} />
+          <Stat label="Referred sales" value={formatMoney(perf?.sales_cents ?? 0, product.currency)} />
           <Stat label="Pending" value={formatMoney(sumBy(commissions, 'pending'), product.currency)} hint={COMMISSION_STATUS_LABELS.pending} />
-          <Stat label="Approved" value={formatMoney(sumBy(commissions, ['approved', 'scheduled']), product.currency)} hint="Approved or scheduled for payout" />
+          <Stat label="Approved" value={formatMoney(sumBy(commissions, ['approved', 'scheduled']), product.currency)} hint="Available or in a payout" />
           <Stat label="Paid" value={formatMoney(sumBy(commissions, 'paid'), product.currency)} hint={COMMISSION_STATUS_LABELS.paid} />
+          <Stat label="Reversed" value={formatMoney(commissions.reduce((a, c) => a + c.original_amount_cents - c.amount_cents, 0), product.currency)} hint="Refunds and chargebacks" />
         </div>
-        <p className="mt-3 text-xs text-mist">Source: Rewardful (cached copy) · last synchronized {formatDate(lastSync)}</p>
-        <ProductSales productId={product.id} />
+        {!allCommissions ? <Skeleton className="mt-4 h-24 w-full" /> : commissions.length === 0 ? (
+          <p className="mt-4 text-sm text-mist">No sales for this product yet. Share your link — confirmed purchases appear here automatically.</p>
+        ) : (
+          <div className="table-wrap mt-4">
+            <table className="table">
+              <caption className="sr-only">My sales and commissions for this product</caption>
+              <thead><tr><th scope="col">Sale date</th><th scope="col">Sale amount</th><th scope="col">Rate</th><th scope="col">Commission</th><th scope="col">Status</th></tr></thead>
+              <tbody className="divide-y divide-line">
+                {commissions.map((c) => (
+                  <tr key={c.id}>
+                    <td className="whitespace-nowrap text-mist">{formatDate(c.created_at)}</td>
+                    <td>{formatMoney(c.basis_cents, c.currency)}</td>
+                    <td className="text-mist">{formatCommission(c.commission_type, c.commission_value, c.currency)}</td>
+                    <td className="font-semibold">{formatMoney(c.amount_cents, c.currency)}{c.amount_cents !== c.original_amount_cents && <span className="ml-1 text-xs font-normal text-mist line-through">{formatMoney(c.original_amount_cents, c.currency)}</span>}</td>
+                    <td><CommissionBadge status={c.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {/* SECTION 4 — GUIDELINES */}
@@ -259,32 +286,3 @@ function Empty({ text }: { text: string }) {
   return <EmptyState icon="box" title="Nothing here yet">{text}</EmptyState>;
 }
 
-/** "My sales / my commissions for this product" — live, newest first. */
-function ProductSales({ productId }: { productId: string }) {
-  const sales = useSales(productId);
-  const { rows } = useCommissions();
-  const byOrder = new Map((rows ?? []).filter((c) => c.order_id && c.product_id === productId).map((c) => [c.order_id!, c]));
-  if (!sales) return <Skeleton className="mt-4 h-24 w-full" />;
-  if (!sales.length) return <p className="mt-4 text-sm text-mist">No sales for this product yet. Share your link — sales appear here automatically.</p>;
-  return (
-    <div className="table-wrap mt-4">
-      <table className="table">
-        <caption className="sr-only">My sales and commissions for this product</caption>
-        <thead><tr><th scope="col">Sale date</th><th scope="col">Sale amount</th><th scope="col">Status</th><th scope="col">Commission</th></tr></thead>
-        <tbody className="divide-y divide-line">
-          {sales.map((s) => {
-            const c = byOrder.get(s.order_id);
-            return (
-              <tr key={s.id}>
-                <td className="whitespace-nowrap text-mist">{formatDate(s.created_at)}</td>
-                <td>{s.sale_amount_cents != null ? formatMoney(s.sale_amount_cents, s.currency ?? 'usd') : '—'}</td>
-                <td className="text-sm">{SALE_LABEL[s.attribution_status]}</td>
-                <td>{c ? <span className="flex items-center gap-2 font-semibold">{formatMoney(c.amount_cents, c.currency)}<CommissionBadge status={c.status} /></span> : <span className="text-mist">Awaiting Rewardful</span>}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}

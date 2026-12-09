@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { DEFAULT_FAQ, DEFAULT_PROGRAM, mergeFaq, mergeProgram, type FaqItem, type ProgramCopy } from '../../../shared/siteContent';
 import { invalidateSiteContent } from '../../lib/siteContent';
 import { Alert, Badge, PageHeader, StatusBadge } from '../../components/ui';
-import { api } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatMoney, parseMoneyToCents } from '../../lib/format';
+import type { ProgramSettings } from '../../lib/types';
 import { supabase } from '../../lib/supabase';
 
 interface Setting { key: string; value: unknown; updated_at: string }
@@ -15,7 +15,6 @@ export default function AdminSettings() {
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
   const [msg, setMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  const [rewardfulOk, setRewardfulOk] = useState<boolean | null>(null);
 
   const load = async () => {
     const [{ data: s }, { data: e }] = await Promise.all([
@@ -27,7 +26,6 @@ export default function AdminSettings() {
   };
   useEffect(() => {
     void load();
-    api('/api/admin/rewardful/campaigns').then(() => setRewardfulOk(true)).catch(() => setRewardfulOk(false));
   }, []);
 
   const save = async () => {
@@ -43,13 +41,10 @@ export default function AdminSettings() {
   const env = import.meta.env;
   const checks: [string, boolean | null, string][] = [
     ['Supabase (browser)', Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY), 'VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY'],
-    ['Rewardful tracking script', Boolean(env.VITE_REWARDFUL_API_KEY), 'VITE_REWARDFUL_API_KEY'],
-    ['Rewardful API (server)', rewardfulOk, 'REWARDFUL_API_SECRET — verified by listing campaigns'],
     ['Stripe (browser key, optional)', Boolean(env.VITE_STRIPE_PUBLISHABLE_KEY), 'VITE_STRIPE_PUBLISHABLE_KEY'],
     ['Public asset base URL', Boolean(env.VITE_R2_PUBLIC_BASE_URL), 'VITE_R2_PUBLIC_BASE_URL'],
   ];
   const lastStripe = events.find((e) => e.provider === 'stripe');
-  const lastRewardful = events.find((e) => e.provider === 'rewardful');
 
   return (
     <div className="max-w-4xl space-y-8">
@@ -60,10 +55,11 @@ export default function AdminSettings() {
         <ul className="space-y-1 text-sm">
           {checks.map(([name, ok, hint]) => <li key={name} className="flex flex-wrap items-center gap-2"><Badge tone={ok === null ? 'slate' : ok ? 'green' : 'red'}>{ok === null ? 'checking' : ok ? 'ok' : 'missing'}</Badge>{name}<span className="break-all text-xs text-mist">({hint})</span></li>)}
           <li className="flex flex-wrap items-center gap-2"><Badge tone={lastStripe ? 'green' : 'amber'}>{lastStripe ? 'receiving' : 'no events yet'}</Badge>Stripe webhooks <span className="text-xs text-mist">last: {formatDate(lastStripe?.received_at)}</span></li>
-          <li className="flex flex-wrap items-center gap-2"><Badge tone={lastRewardful ? 'green' : 'amber'}>{lastRewardful ? 'receiving' : 'no events yet'}</Badge>Rewardful webhooks <span className="text-xs text-mist">last: {formatDate(lastRewardful?.received_at)}</span></li>
         </ul>
-        <p className="muted">Secret keys (Stripe, Rewardful, R2, Supabase service role, Resend) live only in server environment variables and are never shown here.</p>
+        <p className="muted">Secret keys (Stripe, R2, Supabase service role, Resend) live only in server environment variables and are never shown here. Full checks: Admin → Integrations.</p>
       </section>
+
+      <ProgramSettingsEditor />
 
       <SiteContentEditor />
 
@@ -84,6 +80,63 @@ export default function AdminSettings() {
           <tbody className="divide-y divide-line">{events.map((e) => <tr key={e.id}><td>{formatDate(e.received_at)}</td><td>{e.provider}</td><td className="text-xs">{e.event_type}</td><td><StatusBadge status={e.processing_status} /></td><td>{e.attempts}</td><td className="text-xs text-red-300">{e.last_error}</td></tr>)}</tbody></table></div>
       </section>
     </div>
+  );
+}
+
+/** Affiliate program rules enforced by the database: attribution window, holding period, product limit, payout minimum. */
+function ProgramSettingsEditor() {
+  const [s, setS] = useState<ProgramSettings | null>(null);
+  const [minimum, setMinimum] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    supabase.from('program_settings').select('*').maybeSingle().then(({ data }) => {
+      setS(data as ProgramSettings);
+      if (data) setMinimum(((data as ProgramSettings).payout_minimum_cents / 100).toFixed(2));
+    });
+  }, []);
+  if (!s) return null;
+  const num = (k: keyof ProgramSettings, label: string, hint: string, min: number, max: number) => (
+    <div>
+      <label className="label" htmlFor={`ps-${k}`}>{label}</label>
+      <input id={`ps-${k}`} type="number" min={min} max={max} className="input" value={s[k] as number} onChange={(e) => setS({ ...s, [k]: Number(e.target.value) })} />
+      <p className="mt-1 text-xs text-mist">{hint}</p>
+    </div>
+  );
+  const save = async () => {
+    const cents = parseMoneyToCents(minimum);
+    if (cents === null) return setMsg({ kind: 'error', text: 'Enter the payout minimum as an amount, e.g. 25.00' });
+    setBusy(true);
+    const { error } = await supabase.from('program_settings').update({
+      attribution_window_days: s.attribution_window_days, commission_hold_days: s.commission_hold_days,
+      max_products_per_affiliate: s.max_products_per_affiliate, payout_minimum_cents: cents, require_commission_review: s.require_commission_review,
+    }).eq('id', true);
+    setBusy(false);
+    setMsg(error ? { kind: 'error', text: error.message } : { kind: 'success', text: 'Program settings saved. They apply to new clicks, commissions and payouts; existing commissions keep their terms.' });
+  };
+  return (
+    <section className="card space-y-4" aria-labelledby="ps-title">
+      <div>
+        <h2 id="ps-title" className="h2">Affiliate program rules</h2>
+        <p className="muted mt-1">Enforced by the database. Keep them consistent with your Affiliate Agreement and refund policy.</p>
+      </div>
+      {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      <div className="grid gap-4 md:grid-cols-2">
+        {num('attribution_window_days', 'Attribution window (days)', 'How long after a click a purchase is credited (last eligible click wins).', 1, 365)}
+        {num('commission_hold_days', 'Commission holding period (days)', 'Commissions stay pending this long to cover refunds and disputes.', 0, 365)}
+        {num('max_products_per_affiliate', 'Products per affiliate', 'Maximum products an affiliate can promote at the same time.', 1, 20)}
+        <div>
+          <label className="label" htmlFor="ps-min">Payout minimum (USD)</label>
+          <input id="ps-min" className="input" inputMode="decimal" value={minimum} onChange={(e) => setMinimum(e.target.value)} />
+          <p className="mt-1 text-xs text-mist">Balances below this roll over to the next payout. Currently {formatMoney(s.payout_minimum_cents)}.</p>
+        </div>
+      </div>
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-1 h-4 w-4" checked={s.require_commission_review} onChange={(e) => setS({ ...s, require_commission_review: e.target.checked })} />
+        <span><span className="block font-medium text-white">Require manual review</span><span className="text-mist">Commissions stay pending after the holding period until you approve them in Admin → Commissions.</span></span>
+      </label>
+      <button className="btn-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save program rules'}</button>
+    </section>
   );
 }
 

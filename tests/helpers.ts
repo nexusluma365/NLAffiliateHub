@@ -1,89 +1,34 @@
+// Test doubles. Every provider here is a SIMULATION that follows the provider's documented API;
+// these tests never contact Stripe, Supabase, R2 or Resend. Live checks are listed in docs/TESTING.md.
 import { randomUUID } from 'node:crypto';
 import type Stripe from 'stripe';
-import type { RewardfulAffiliate, RewardfulCampaign, RewardfulCommission, RewardfulPayout } from '../server/clients/rewardful';
-import type { Deps, RewardfulApi } from '../server/deps';
+import type { ConnectAccountStatus, PaymentDetails, StripeGateway } from '../server/clients/stripe';
+import type { Deps } from '../server/deps';
 import { silentLogger } from '../server/logger';
 import { MemoryRepo } from '../server/repo/memory';
 import type { Affiliate, Product, Profile } from '../server/repo/types';
 
-export class FakeRewardful implements RewardfulApi {
-  affiliates = new Map<string, RewardfulAffiliate>();
-  campaigns = new Map<string, RewardfulCampaign>();
-  commissions: RewardfulCommission[] = [];
-  payouts: RewardfulPayout[] = [];
-  fail: Error | null = null;
-  calls: string[] = [];
-
-  private guard(name: string) {
-    this.calls.push(name);
-    if (this.fail) throw this.fail;
-  }
-  async findAffiliateByEmail(email: string) {
-    this.guard('findAffiliateByEmail');
-    return [...this.affiliates.values()].find((a) => a.email === email) ?? null;
-  }
-  async createAffiliate(input: { first_name: string; last_name: string; email: string; campaign_id?: string }) {
-    this.guard('createAffiliate');
-    const id = randomUUID();
-    const token = input.first_name.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + id.slice(0, 4);
-    const a: RewardfulAffiliate = {
-      id,
-      email: input.email,
-      first_name: input.first_name,
-      last_name: input.last_name,
-      state: 'active',
-      campaign: input.campaign_id ? { id: input.campaign_id } : { id: 'camp_default' },
-      links: [{ id: randomUUID(), url: `https://shop.example.com/?via=${token}`, token, visitors: 0, leads: 0, conversions: 0 }],
-    };
-    this.affiliates.set(id, a);
-    return a;
-  }
-  async getAffiliate(id: string) {
-    this.guard('getAffiliate');
-    const a = this.affiliates.get(id);
-    if (!a) throw new Error('not found');
-    return a;
-  }
-  async getSsoUrl(id: string) {
-    this.guard('getSsoUrl');
-    return `https://nexusluma.getrewardful.com/sso?affiliate=${id}`;
-  }
-  async listCampaigns() {
-    this.guard('listCampaigns');
-    return [...this.campaigns.values()];
-  }
-  async getCampaign(id: string) {
-    this.guard('getCampaign');
-    const c = this.campaigns.get(id);
-    if (!c) throw new Error('campaign not found');
-    return c;
-  }
-  async listCommissions(params: { affiliate_id?: string; page?: number }) {
-    this.guard('listCommissions');
-    const data = this.commissions.filter((c) => !params.affiliate_id || (c.sale?.affiliate as { id: string } | undefined)?.id === params.affiliate_id);
-    return { data, pagination: { next_page: null } };
-  }
-  async listPayouts(params: { state?: string }) {
-    this.guard('listPayouts');
-    return { data: this.payouts.filter((p) => !params.state || p.state === params.state), pagination: { next_page: null } };
-  }
-  async *paginate<T>(fetchPage: (page: number) => Promise<{ data: T[]; pagination?: { next_page?: number | null } }>) {
-    let page: number | null | undefined = 1;
-    while (page) {
-      const res = await fetchPage(page);
-      for (const x of res.data) yield x;
-      page = res.pagination?.next_page;
-    }
-  }
-}
-
-export class FakeStripe {
-  sessions: Stripe.Checkout.SessionCreateParams[] = [];
+export class FakeStripe implements StripeGateway {
+  sessions: { params: Stripe.Checkout.SessionCreateParams; idempotencyKey?: string; id: string }[] = [];
   prices = new Map<string, { id: string; unit_amount: number | null; currency: string; active: boolean; type: string }>();
-  async createCheckoutSession(params: Stripe.Checkout.SessionCreateParams) {
-    this.sessions.push(params);
-    const id = `cs_test_${this.sessions.length}`;
-    return { id, url: `https://checkout.stripe.com/c/pay/${id}` };
+  paymentDetails = new Map<string, PaymentDetails>();
+  sessionsByPaymentIntent = new Map<string, Stripe.Checkout.Session>();
+  accounts = new Map<string, ConnectAccountStatus>();
+  transfers: { id: string; amountCents: number; currency: string; destination: string; idempotencyKey: string }[] = [];
+  failTransfers: Error | null = null;
+  failCheckout: Error | null = null;
+
+  async createCheckoutSession(params: Stripe.Checkout.SessionCreateParams, idempotencyKey?: string) {
+    if (this.failCheckout) throw this.failCheckout;
+    // Stripe idempotency: the same key returns the same session.
+    const existing = idempotencyKey ? this.sessions.find((s) => s.idempotencyKey === idempotencyKey) : undefined;
+    if (existing) return { id: existing.id, url: `https://checkout.stripe.com/c/pay/${existing.id}`, expires_at: null };
+    const id = `cs_test_${this.sessions.length + 1}`;
+    this.sessions.push({ params, idempotencyKey, id });
+    return { id, url: `https://checkout.stripe.com/c/pay/${id}`, expires_at: Math.floor(Date.now() / 1000) + 86_400 };
+  }
+  get params() {
+    return this.sessions.map((s) => s.params);
   }
   async retrievePrice(id: string) {
     const p = this.prices.get(id);
@@ -94,6 +39,39 @@ export class FakeStripe {
     throw new Error('not used in unit tests');
   }
   async ping() {}
+  async getPaymentDetails(pi: string) {
+    return this.paymentDetails.get(pi) ?? { chargeId: `ch_${pi}`, feeCents: 311, netCents: null };
+  }
+  async findSessionByPaymentIntent(pi: string) {
+    return this.sessionsByPaymentIntent.get(pi) ?? null;
+  }
+  async getBalance() {
+    return { available: [{ amount: 100_000, currency: 'usd' }], pending: [{ amount: 5_000, currency: 'usd' }] };
+  }
+  async createExpressAccount(input: { email: string; country: string; affiliateId: string }) {
+    const id = `acct_${input.affiliateId.slice(0, 8)}`;
+    if (!this.accounts.has(id)) this.accounts.set(id, { id, payoutsEnabled: false, detailsSubmitted: false, transfersActive: false });
+    return { id };
+  }
+  async createAccountLink(accountId: string, _refresh: string, returnUrl: string) {
+    return `https://connect.stripe.com/setup/e/${accountId}?return=${encodeURIComponent(returnUrl)}`;
+  }
+  async createDashboardLink(accountId: string) {
+    return `https://connect.stripe.com/express/${accountId}`;
+  }
+  async getAccountStatus(accountId: string) {
+    const a = this.accounts.get(accountId);
+    if (!a) throw new Error('No such account');
+    return a;
+  }
+  async createTransfer(input: { amountCents: number; currency: string; destination: string; payoutId: string }, idempotencyKey: string) {
+    if (this.failTransfers) throw this.failTransfers;
+    const existing = this.transfers.find((t) => t.idempotencyKey === idempotencyKey);
+    if (existing) return { id: existing.id };
+    const t = { id: `tr_${this.transfers.length + 1}`, amountCents: input.amountCents, currency: input.currency, destination: input.destination, idempotencyKey };
+    this.transfers.push(t);
+    return { id: t.id };
+  }
 }
 
 export class FakeStorage {
@@ -123,40 +101,43 @@ export class FakeMailer {
   }
 }
 
+export const APP = 'https://app.nexusluma.test';
+
 export function makeDeps(overrides: Partial<Deps['config']> = {}) {
   const repo = new MemoryRepo();
-  const rewardful = new FakeRewardful();
   const stripe = new FakeStripe();
   const storage = new FakeStorage();
   const mailer = new FakeMailer();
   const deps: Deps = {
     repo,
-    rewardful,
     stripe,
     storage,
     mailer,
     logger: silentLogger,
     config: {
-      appBaseUrl: 'https://app.nexusluma.test',
+      appBaseUrl: APP,
       supportEmail: 'support@nexusluma.test',
-      trackedHosts: ['app.nexusluma.test', 'shop.example.com'],
-      defaultCampaignId: 'camp_default',
+      salesPageHosts: ['app.nexusluma.test'],
       autoApproveAffiliates: true,
       downloadUrlTtlSeconds: 300,
       adminAlertEmails: ['ops@nexusluma.test'],
+      ipHashSecret: 'test-secret-0123456789',
+      automaticTax: false,
+      connectEnabled: true,
+      connectCountry: 'US',
       ...overrides,
     },
   };
-  rewardful.campaigns.set('camp_default', { id: 'camp_default', name: 'Default 40%', url: 'https://app.nexusluma.test', reward_type: 'percent', commission_percent: 40 });
-  return { deps, repo, rewardful, stripe, storage, mailer };
+  return { deps, repo, stripe, storage, mailer };
 }
 
 export function addProduct(repo: MemoryRepo, patch: Partial<Product> = {}): Product {
   const id = patch.id ?? randomUUID();
+  const slug = patch.slug ?? `focus-workbook-${id.slice(0, 6)}`;
   const p: Product = {
     id,
     name: 'Focus Workbook',
-    slug: `focus-workbook-${id.slice(0, 6)}`,
+    slug,
     short_description: 'A workbook',
     transformation_description: 'Go from scattered to focused',
     full_description: 'Full description',
@@ -166,13 +147,12 @@ export function addProduct(repo: MemoryRepo, patch: Partial<Product> = {}): Prod
     commission_type: 'percentage',
     commission_value: 4000,
     commission_display: '40%',
-    sales_page_url: 'https://app.nexusluma.test/offer/focus-workbook',
+    sales_page_url: null,
     checkout_configuration_id: null,
     image_url: 'https://cdn.example/img.png',
     status: 'published',
     featured: false,
     is_sample: false,
-    rewardful_campaign_id: 'camp_default',
     max_downloads: null,
     access_days: null,
     ...patch,
@@ -188,37 +168,60 @@ export function addAffiliateUser(repo: MemoryRepo, email = 'alice@example.com', 
   const affiliate: Affiliate = {
     id: randomUUID(),
     user_id: profile.id,
-    rewardful_affiliate_id: null,
-    rewardful_link_token: null,
-    rewardful_campaign_id: null,
+    public_id: repo.nextPublicId(),
     status: 'pending',
-    payout_setup_status: 'unknown',
-    provisioning_status: 'not_started',
-    last_provision_error: null,
+    status_reason: null,
     approved_at: null,
+    payout_method: 'none',
+    payout_email: null,
+    stripe_connect_account_id: null,
+    stripe_payouts_enabled: false,
     ...patch,
   };
   repo.affiliates.set(affiliate.id, affiliate);
   return { user: { id: authId, email, emailConfirmed: true }, profile, affiliate };
 }
 
-export function paidSession(productId: string, overrides: Partial<Stripe.Checkout.Session> = {}): Stripe.Checkout.Session {
+/** A Stripe Checkout Session as delivered in checkout.session.completed for a session we created. */
+export function paidSession(productId: string, overrides: Partial<Stripe.Checkout.Session> = {}, metadata: Record<string, string> = {}): Stripe.Checkout.Session {
   return {
     id: 'cs_test_paid_1',
     object: 'checkout.session',
     mode: 'payment',
     payment_status: 'paid',
     amount_total: 4900,
+    amount_subtotal: 4900,
+    total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
     currency: 'usd',
     customer: 'cus_123',
     customer_details: { email: 'buyer@example.com', name: 'Buyer One' },
     payment_intent: 'pi_123',
-    client_reference_id: '7f0a9b3c-1d2e-4f50-8a6b-9c0d1e2f3a4b',
-    metadata: { product_id: productId, expected_amount_cents: '4900' },
+    metadata: { product_id: productId, expected_amount_cents: '4900', ...metadata },
     ...overrides,
   } as unknown as Stripe.Checkout.Session;
 }
 
+/** The session Stripe would send for a checkout created through createCheckoutSession (n = 1-based). */
+export function sessionFromCheckout(stripe: FakeStripe, n = 1, overrides: Partial<Stripe.Checkout.Session> = {}): Stripe.Checkout.Session {
+  const s = stripe.sessions[n - 1];
+  const unit = s.params.line_items?.[0]?.price_data?.unit_amount ?? 4900;
+  return paidSession(s.params.metadata!.product_id as string, {
+    id: s.id, amount_total: unit, amount_subtotal: unit, payment_intent: `pi_${s.id}`, client_reference_id: s.params.client_reference_id ?? null, ...overrides,
+  }, s.params.metadata as Record<string, string>);
+}
+
 export function stripeEvent(id: string, type: string, object: unknown): Stripe.Event {
-  return { id, type, object: 'event', data: { object } } as unknown as Stripe.Event;
+  return { id, type, object: 'event', created: Math.floor(Date.now() / 1000), data: { object } } as unknown as Stripe.Event;
+}
+
+/** Simulates a browser following an affiliate link: records the click and returns the visitor cookie + click id. */
+export async function clickLink(repo: MemoryRepo, slug: string, publicId: string, visitorId = `visitor-${randomUUID().slice(0, 12)}`) {
+  const r = await repo.recordClick({ slug, publicId, visitorId, ipHash: 'iphash', device: 'mobile', referrerHost: null, params: {} });
+  return { visitorId, clickId: r?.click_id ?? null, cookie: `nl_vid=${visitorId}`, eligible: r?.eligible ?? false };
+}
+
+export function tokenFromEmail(text: string) {
+  const m = /download\?token=([A-Za-z0-9_-]+)/.exec(text);
+  if (!m) throw new Error('no token in email');
+  return m[1];
 }

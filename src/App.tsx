@@ -23,6 +23,8 @@ const PromotionCenter = lazy(() => import('./pages/dashboard/PromotionCenter'));
 const Analytics = lazy(() => import('./pages/dashboard/Analytics'));
 const Commissions = lazy(() => import('./pages/dashboard/Commissions'));
 const Profile = lazy(() => import('./pages/dashboard/Profile'));
+const Payouts = lazy(() => import('./pages/dashboard/Payouts'));
+const RecoverDownloads = lazy(() => import('./pages/customer/RecoverDownloads'));
 const Resources = lazy(() => import('./pages/dashboard/Resources'));
 const AdminOverview = lazy(() => import('./pages/admin/AdminOverview'));
 const AdminProducts = lazy(() => import('./pages/admin/AdminProducts'));
@@ -58,6 +60,7 @@ export default function App() {
           <Route path="/checkout/success" element={<CheckoutSuccess />} />
           <Route path="/checkout/cancel" element={<CheckoutCancel />} />
           <Route path="/order/:id/download" element={<OrderDownload />} />
+          <Route path="/order/recover" element={<RecoverDownloads />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="/marketplace" element={<Marketplace />} />
@@ -76,6 +79,7 @@ export default function App() {
           <Route path="/dashboard/product/:id" element={<PromotionCenter />} />
           <Route path="/dashboard/analytics" element={<Analytics />} />
           <Route path="/dashboard/commissions" element={<Commissions />} />
+          <Route path="/dashboard/payouts" element={<Payouts />} />
           <Route path="/dashboard/profile" element={<Profile />} />
           <Route path="/dashboard/resources" element={<Resources />} />
         </Route>

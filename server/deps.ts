@@ -1,30 +1,30 @@
-import type { RewardfulClient } from './clients/rewardful';
 import type { StripeGateway } from './clients/stripe';
 import type { ObjectStorage } from './clients/r2';
 import type { Mailer } from './clients/email';
 import type { Logger } from './logger';
 import type { Repo } from './repo/types';
 
-export type RewardfulApi = Pick<
-  RewardfulClient,
-  'findAffiliateByEmail' | 'createAffiliate' | 'getAffiliate' | 'getSsoUrl' | 'listCampaigns' | 'getCampaign' | 'listCommissions' | 'listPayouts' | 'paginate'
->;
-
 export interface AppConfig {
   appBaseUrl: string;
   supportEmail: string;
-  trackedHosts: string[];
-  defaultCampaignId?: string;
+  /** Hostnames that may serve product sales pages (the app's own host is always included). */
+  salesPageHosts: string[];
   autoApproveAffiliates: boolean;
   downloadUrlTtlSeconds: number;
   /** Recipients of critical operational alerts (ADMIN_ALERT_EMAILS, falling back to SUPPORT_EMAIL). */
   adminAlertEmails: string[];
+  /** Secret mixed into visitor IP hashes (clicks never store raw IP addresses). */
+  ipHashSecret: string;
+  /** Stripe Tax at checkout. */
+  automaticTax: boolean;
+  /** Affiliate payouts through Stripe Connect Express. */
+  connectEnabled: boolean;
+  connectCountry: string;
 }
 
 export interface Deps {
   repo: Repo;
   stripe: StripeGateway;
-  rewardful: RewardfulApi;
   storage: ObjectStorage;
   mailer: Mailer;
   logger: Logger;
@@ -33,3 +33,4 @@ export interface Deps {
 }
 
 export const nowOf = (d: Deps) => (d.now ? d.now() : new Date());
+export const baseUrl = (d: Deps) => d.config.appBaseUrl.replace(/\/$/, '');

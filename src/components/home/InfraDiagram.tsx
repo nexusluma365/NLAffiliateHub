@@ -8,7 +8,7 @@ const NODES: { id: string; label: string; detail: string; icon: IconName; x: num
   { id: 'product', label: 'Digital product', detail: 'Sourced, licensed and branded by Nexus Luma.', icon: 'box', x: 90, y: 70 },
   { id: 'funnel', label: 'Sales funnel', detail: 'A dedicated offer page for every product.', icon: 'layers', x: 330, y: 70 },
   { id: 'checkout', label: 'Customer checkout', detail: 'Secure Stripe payment and instant digital delivery.', icon: 'cart', x: 330, y: 250 },
-  { id: 'tracking', label: 'Commission tracking', detail: 'Referrals and commissions recorded by Rewardful.', icon: 'chart', x: 90, y: 250 },
+  { id: 'tracking', label: 'Commission tracking', detail: 'Clicks, sales and commissions recorded automatically.', icon: 'chart', x: 90, y: 250 },
 ];
 const EDGES: [number, number][] = [[0, 1], [1, 2], [2, 3]];
 

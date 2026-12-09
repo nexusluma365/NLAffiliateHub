@@ -1,4 +1,4 @@
-export { formatMoney, formatCommission, estimateCommissionCents } from '../../shared/money';
+export { formatMoney, formatCommission, estimateCommissionCents, parseMoneyToCents } from '../../shared/money';
 
 export function formatDate(v: string | null | undefined): string {
   if (!v) return '—';

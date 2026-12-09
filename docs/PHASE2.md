@@ -1,5 +1,7 @@
 # Phase 2 — Frontend redesign: what changed, how to verify, and how to deploy
 
+> **Note (December 2026):** this document describes the Phase 2 design work. References to Rewardful, `?via=` links and Rewardful campaigns are superseded: tracking, commissions and payouts are now first-party. See [AFFILIATE_SYSTEM.md](AFFILIATE_SYSTEM.md) and [HANDOFF.md](HANDOFF.md).
+
 ## 1. What Phase 1 already provided (all of it is still in place)
 
 Before any design work, the existing project was inventoried and its baseline was committed.

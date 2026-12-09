@@ -21,7 +21,7 @@ export const tooManyRequests = () => new AppError(429, 'rate_limited', 'Too many
 /** A third-party API call failed (network, 5xx, 429, or unexpected response). */
 export class ProviderError extends Error {
   constructor(
-    public provider: 'rewardful' | 'stripe' | 'r2' | 'resend',
+    public provider: 'stripe' | 'r2' | 'resend',
     public httpStatus: number | null,
     message: string,
     public retryable: boolean,

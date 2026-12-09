@@ -80,7 +80,6 @@ export const productInputSchema = z
     cta_text: z.string().trim().max(60).nullable(),
     target_audience: z.string().trim().max(1000).nullable(),
     benefits: z.array(z.string().trim().min(1).max(300)).max(20),
-    rewardful_campaign_id: z.string().trim().max(100).nullable().or(z.literal('').transform(() => null)),
     promo_description: z.string().trim().max(2000).nullable(),
     promo_image_url: z.string().url().nullable().or(z.literal('').transform(() => null)),
     affiliate_instructions: z.string().trim().max(5000).nullable(),
@@ -113,11 +112,25 @@ export const licenseInputSchema = z.object({
 
 export const checkoutRequestSchema = z.object({
   slug: slugSchema,
-  referral: z.string().max(100).optional(),
-  /** Rewardful.affiliate.id from rw.js — only a hint for early "sale detected" display, never authoritative. */
-  affiliate: z.string().max(100).optional(),
+  /** Click id from the sales page URL (?nlc=), used when the first-party cookie is unavailable. */
+  clickId: z.string().uuid().optional(),
+  /** Random id generated per Buy button press; repeated submissions reuse the same Stripe session. */
+  requestId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
   email: z.string().trim().toLowerCase().email().optional(),
 });
+
+export const selectProductSchema = z.object({
+  productId: z.string().uuid(),
+  /** Atomically replace this currently selected product. */
+  replaceProductId: z.string().uuid().optional(),
+});
+
+export const removeProductSchema = z.object({ productId: z.string().uuid() });
+
+export const payoutSettingsSchema = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('manual'), payoutEmail: z.string().trim().toLowerCase().email('Enter a valid payout email').max(200) }),
+  z.object({ method: z.literal('stripe_connect') }),
+]);
 
 export const ASSET_TYPES = ['deliverable', 'product_image', 'promo_image', 'marketing_resource', 'license_document'] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
@@ -147,6 +160,8 @@ export const registerExistingAssetSchema = z.object({
 export const downloadRequestSchema = z.object({
   orderId: z.string().uuid(),
   token: z.string().min(20).max(200).optional(),
+  /** Stripe Checkout Session id from the thank-you page (valid for a short time after purchase). */
+  sessionId: z.string().regex(/^cs_[A-Za-z0-9_]+$/).max(200).optional(),
   assetId: z.string().uuid().optional(),
 });
 
@@ -160,4 +175,8 @@ export const contactSchema = z.object({
 
 export const onboardRequestSchema = z.object({
   productId: z.string().uuid().optional(),
+});
+
+export const recoverDownloadsSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter the email you used at checkout'),
 });

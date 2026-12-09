@@ -1,20 +1,8 @@
+// Orders, fulfilment, downloads and webhook reliability. Stripe/R2/Resend are SIMULATED (tests/helpers.ts).
 import { describe, expect, it } from 'vitest';
-import { createHmac } from 'node:crypto';
-import { RewardfulClient, verifyRewardfulSignature } from '../server/clients/rewardful';
-import { ProviderError } from '../server/errors';
-import { mapCommissionStatus } from '../shared/commissionStatus';
-import { onboardAffiliate } from '../server/services/affiliates';
-import { syncAllCommissions } from '../server/services/commissions';
-import { createDownloadUrl, describeDownloads, resendDownloadEmail } from '../server/services/downloads';
-import { processRewardfulEvent } from '../server/services/rewardfulWebhook';
+import { createDownloadUrl, describeDownloads, recoverDownloadsByEmail, resendDownloadEmail } from '../server/services/downloads';
 import { processStripeEvent } from '../server/services/stripeWebhook';
-import { addAffiliateUser, addProduct, makeDeps, paidSession, stripeEvent } from './helpers';
-
-function tokenFromEmail(text: string) {
-  const m = /download\?token=([A-Za-z0-9_-]+)/.exec(text);
-  if (!m) throw new Error('no token in email');
-  return m[1];
-}
+import { addProduct, makeDeps, paidSession, stripeEvent, tokenFromEmail } from './helpers';
 
 async function purchased(opts: Partial<Parameters<typeof addProduct>[1]> = {}) {
   const ctx = makeDeps();
@@ -26,7 +14,7 @@ async function purchased(opts: Partial<Parameters<typeof addProduct>[1]> = {}) {
 }
 
 describe('11 & 12. verified payment creates order and entitlement', () => {
-  it('creates a paid, fulfilled order with customer, entitlement, attribution and email', async () => {
+  it('creates a paid, fulfilled order with customer, entitlement, fee and email', async () => {
     const { repo, mailer, order } = await purchased();
     expect(order.payment_status).toBe('paid');
     expect(order.fulfillment_status).toBe('fulfilled');
@@ -36,7 +24,8 @@ describe('11 & 12. verified payment creates order and entitlement', () => {
     const ent = await repo.getEntitlementByOrder(order.id);
     expect(ent?.status).toBe('active');
     expect(ent?.access_token_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect((await repo.getAttributionByOrder(order.id))?.attribution_status).toBe('submitted');
+    expect(order.stripe_fee_cents).toBe(311);
+    expect(order.paid_at).toBeTruthy();
     expect(mailer.sent).toHaveLength(1);
     expect(mailer.sent[0].to).toBe('buyer@example.com');
   });
@@ -118,7 +107,7 @@ describe('14 & 15. downloads', () => {
 });
 
 describe('16. refunds and disputes', () => {
-  it('a full refund marks the order refunded, revokes access and reverses attribution', async () => {
+  it('a full refund marks the order refunded and revokes access', async () => {
     const { deps, repo, order, token } = await purchased();
     await processStripeEvent(deps, stripeEvent('evt_ref', 'charge.refunded', { payment_intent: 'pi_123', amount: 4900, amount_refunded: 4900, refunded: true }));
     const o = (await repo.getOrder(order.id))!;
@@ -126,7 +115,6 @@ describe('16. refunds and disputes', () => {
     expect(o.fulfillment_status).toBe('revoked');
     expect(o.refunded_amount_cents).toBe(4900);
     expect((await repo.getEntitlementByOrder(order.id))!.status).toBe('revoked');
-    expect((await repo.getAttributionByOrder(order.id))!.attribution_status).toBe('reversed');
     await expect(describeDownloads(deps, { orderId: order.id, token }, null)).rejects.toMatchObject({ status: 410 });
   });
 
@@ -147,100 +135,7 @@ describe('16. refunds and disputes', () => {
   });
 });
 
-describe('17. commission reconciliation', () => {
-  it('Rewardful webhooks confirm attribution and cache commissions against the right affiliate and order', async () => {
-    const ctx = await purchased();
-    const { user, affiliate } = addAffiliateUser(ctx.repo);
-    await onboardAffiliate(ctx.deps, user);
-    const rwId = ctx.repo.affiliates.get(affiliate.id)!.rewardful_affiliate_id!;
-    const referralId = ctx.order.rewardful_referral_id!;
-
-    await processRewardfulEvent(ctx.deps, { event: { id: 'rw_evt_1', type: 'referral.converted' }, object: { id: referralId, affiliate: { id: rwId } } });
-    expect((await ctx.repo.getAttributionByOrder(ctx.order.id))).toMatchObject({ affiliate_id: affiliate.id, attribution_status: 'confirmed' });
-
-    const commission = { id: 'com_1', amount: 1960, currency: 'USD', state: 'pending', sale: { id: 'sale_1', affiliate: { id: rwId }, referral: { id: referralId } } };
-    await processRewardfulEvent(ctx.deps, { event: { id: 'rw_evt_2', type: 'commission.created' }, object: commission });
-    const snap = ctx.repo.commissions.get('com_1')!;
-    expect(snap).toMatchObject({ affiliate_id: affiliate.id, order_id: ctx.order.id, amount_cents: 1960, currency: 'usd', status: 'pending' });
-
-    await processRewardfulEvent(ctx.deps, { event: { id: 'rw_evt_3', type: 'commission.updated' }, object: { ...commission, state: 'due', due_at: '2027-01-01T00:00:00Z' } });
-    expect(ctx.repo.commissions.get('com_1')!.status).toBe('approved');
-
-    await processRewardfulEvent(ctx.deps, { event: { id: 'rw_evt_4', type: 'commission.voided' }, object: { ...commission, state: 'voided', voided_at: '2027-01-02T00:00:00Z' } });
-    expect(ctx.repo.commissions.get('com_1')!.status).toBe('reversed');
-
-    // duplicate Rewardful delivery is a no-op
-    expect(await processRewardfulEvent(ctx.deps, { event: { id: 'rw_evt_4', type: 'commission.voided' }, object: commission })).toBe('duplicate');
-  });
-
-  it('scheduled sync marks commissions in a processing payout as scheduled and records sync state', async () => {
-    const ctx = makeDeps();
-    ctx.rewardful.commissions = [{ id: 'com_9', amount: 500, currency: 'usd', state: 'due', sale: null }];
-    ctx.rewardful.payouts = [{ id: 'po_1', state: 'processing', commissions: [{ id: 'com_9', amount: 500, currency: 'usd', state: 'due' }] }];
-    await syncAllCommissions(ctx.deps);
-    expect(ctx.repo.commissions.get('com_9')).toMatchObject({ status: 'scheduled', provider_payout_id: 'po_1', paid_at: null });
-    expect(ctx.repo.syncState.get('rewardful_commissions')?.status).toBe('ok');
-  });
-
-  it('verifies Rewardful webhook signatures (HMAC-SHA256 hex)', async () => {
-    const body = JSON.stringify({ event: { id: 'e', type: 'commission.created' } });
-    const sig = createHmac('sha256', 'whsec').update(body).digest('hex');
-    expect(await verifyRewardfulSignature(body, sig, 'whsec')).toBe(true);
-    expect(await verifyRewardfulSignature(body, sig, 'other')).toBe(false);
-    expect(await verifyRewardfulSignature(body + ' ', sig, 'whsec')).toBe(false);
-    expect(await verifyRewardfulSignature(body, null, 'whsec')).toBe(false);
-  });
-});
-
-describe('18. payouts are never falsely marked paid', () => {
-  it('only maps to "paid" when the provider reports state paid WITH paid_at', () => {
-    expect(mapCommissionStatus({ state: 'due' })).toBe('approved');
-    expect(mapCommissionStatus({ state: 'due', payout_state: 'processing' })).toBe('scheduled');
-    expect(mapCommissionStatus({ state: 'paid' })).toBe('scheduled');
-    expect(mapCommissionStatus({ state: 'paid', paid_at: '2027-01-05T00:00:00Z' })).toBe('paid');
-    expect(mapCommissionStatus({ state: 'voided' })).toBe('reversed');
-    expect(mapCommissionStatus({ state: 'pending' })).toBe('pending');
-  });
-
-  it('a "processing" payout never stores a paid commission', async () => {
-    const ctx = makeDeps();
-    await processRewardfulEvent(ctx.deps, {
-      event: { id: 'p1', type: 'payout.updated' },
-      object: { id: 'po_2', state: 'processing', commissions: [{ id: 'com_x', amount: 100, currency: 'usd', state: 'due' }] },
-    });
-    expect(ctx.repo.commissions.get('com_x')!.status).toBe('scheduled');
-    await processRewardfulEvent(ctx.deps, {
-      event: { id: 'p2', type: 'commission.paid' },
-      object: { id: 'com_x', amount: 100, currency: 'usd', state: 'paid', paid_at: '2027-02-01T00:00:00Z' },
-    });
-    expect(ctx.repo.commissions.get('com_x')!.status).toBe('paid');
-  });
-});
-
 describe('19. failed third-party API calls', () => {
-  it('Rewardful client retries 429/5xx then surfaces a ProviderError', async () => {
-    let calls = 0;
-    const fetchImpl = (async () => {
-      calls++;
-      return new Response(JSON.stringify({ error: 'down' }), { status: 503 });
-    }) as unknown as typeof fetch;
-    const client = new RewardfulClient({ apiSecret: 'secret', fetchImpl, sleep: async () => {} });
-    await expect(client.getCampaign('c1')).rejects.toBeInstanceOf(ProviderError);
-    expect(calls).toBe(3);
-  });
-
-  it('Rewardful client succeeds after a transient 429 and sends Basic auth', async () => {
-    const seen: string[] = [];
-    let n = 0;
-    const fetchImpl = (async (_url: string, init: RequestInit) => {
-      seen.push((init.headers as Record<string, string>).Authorization);
-      return ++n === 1 ? new Response('{}', { status: 429 }) : new Response(JSON.stringify({ id: 'c1', name: 'C' }), { status: 200 });
-    }) as unknown as typeof fetch;
-    const client = new RewardfulClient({ apiSecret: 'secret', fetchImpl, sleep: async () => {} });
-    await expect(client.getCampaign('c1')).resolves.toMatchObject({ id: 'c1' });
-    expect(seen[0]).toBe('Basic ' + Buffer.from('secret:').toString('base64'));
-  });
-
   it('a failing step makes the Stripe webhook fail (so Stripe retries) and the retry completes once', async () => {
     const { deps, repo, mailer } = makeDeps();
     const p = addProduct(repo);
@@ -270,15 +165,42 @@ describe('19. failed third-party API calls', () => {
   });
 });
 
-describe('17b. reconciliation keeps links when payout payloads omit the sale', () => {
-  it('does not drop affiliate/order linkage on a later payout update', async () => {
-    const ctx = await purchased();
-    const { user, affiliate } = addAffiliateUser(ctx.repo);
-    await onboardAffiliate(ctx.deps, user);
-    const rwId = ctx.repo.affiliates.get(affiliate.id)!.rewardful_affiliate_id!;
-    const sale = { id: 's1', affiliate: { id: rwId }, referral: { id: ctx.order.rewardful_referral_id! } };
-    await processRewardfulEvent(ctx.deps, { event: { id: 'a', type: 'commission.created' }, object: { id: 'com_k', amount: 900, currency: 'usd', state: 'due', sale } });
-    await processRewardfulEvent(ctx.deps, { event: { id: 'b', type: 'payout.updated' }, object: { id: 'po_k', state: 'processing', commissions: [{ id: 'com_k', amount: 900, currency: 'usd', state: 'due' }] } });
-    expect(ctx.repo.commissions.get('com_k')).toMatchObject({ affiliate_id: affiliate.id, order_id: ctx.order.id, product_id: ctx.product.id, status: 'scheduled' });
+describe('lost download links', () => {
+  it('the thank-you page session opens the download for 24 hours only', async () => {
+    const { deps, order } = await purchased();
+    await expect(describeDownloads(deps, { orderId: order.id, sessionId: 'cs_test_paid_1' }, null)).resolves.toBeTruthy();
+    await expect(describeDownloads(deps, { orderId: order.id, sessionId: 'cs_test_other' }, null)).rejects.toMatchObject({ status: 404 });
+    deps.now = () => new Date(Date.now() + 25 * 3600_000);
+    await expect(describeDownloads(deps, { orderId: order.id, sessionId: 'cs_test_paid_1' }, null)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('the order id alone never grants access', async () => {
+    const { deps, order } = await purchased();
+    await expect(describeDownloads(deps, { orderId: order.id }, null)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('recovery by email sends fresh links only to the purchase email, with the same reply for unknown emails', async () => {
+    const { deps, mailer, order, token } = await purchased();
+    mailer.sent.length = 0;
+    await expect(recoverDownloadsByEmail(deps, { email: 'nobody@example.com' }, 'ip')).resolves.toEqual({ ok: true });
+    expect(mailer.sent).toHaveLength(0);
+    await expect(recoverDownloadsByEmail(deps, { email: 'Buyer@Example.com' }, 'ip')).resolves.toEqual({ ok: true });
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0].to).toBe('buyer@example.com');
+    const fresh = tokenFromEmail(mailer.sent[0].text);
+    await expect(describeDownloads(deps, { orderId: order.id, token: fresh }, null)).resolves.toBeTruthy();
+    await expect(describeDownloads(deps, { orderId: order.id, token }, null)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('recovery is rate limited per email', async () => {
+    const { deps } = await purchased();
+    for (let i = 0; i < 3; i++) await recoverDownloadsByEmail(deps, { email: 'buyer@example.com' }, `ip${i}`);
+    await expect(recoverDownloadsByEmail(deps, { email: 'buyer@example.com' }, 'ip9')).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('a missing R2 object or expired link shows a clear error, never a broken page', async () => {
+    const { deps, order, token, asset, storage } = await purchased();
+    storage.presignGet = async () => { throw new Error('NoSuchKey'); };
+    await expect(createDownloadUrl(deps, { orderId: order.id, token, assetId: asset.id }, null, 'ip')).rejects.toThrow('NoSuchKey');
   });
 });

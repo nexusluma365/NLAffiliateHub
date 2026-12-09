@@ -11,7 +11,6 @@ import { supabase } from '../../lib/supabase';
 import type { AssetRow, Category, ProductRow } from '../../lib/types';
 import { scrollToTop } from '../../lib/smoothScroll';
 
-interface Campaign { id: string; name: string; reward_type: string; commission_percent: number | string | null; commission_amount_cents: number | null; commission_amount_currency: string | null; days_until_commissions_are_due: number | null }
 interface Check { key: string; ok: boolean; message: string }
 
 const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -21,7 +20,7 @@ const EMPTY = {
   name: '', slug: '', category_id: '', short_description: '', transformation_description: '', full_description: '', image_url: '',
   price: '', currency: 'usd', commission_type: 'percentage' as 'percentage' | 'fixed', commission: '', commission_display: '', featured: false,
   sales_page_url: '', checkout_configuration_id: '', marketing_headline: '', cta_text: '', target_audience: '', benefits: '',
-  rewardful_campaign_id: '', promo_description: '', promo_image_url: '', affiliate_instructions: '', approved_claims: '', social_captions: '',
+  promo_description: '', promo_image_url: '', affiliate_instructions: '', approved_claims: '', social_captions: '',
   email_templates: [] as { subject: string; body: string }[], max_downloads: '', access_days: '', status: 'draft' as ProductRow['status'],
 };
 type Form = typeof EMPTY;
@@ -33,7 +32,7 @@ function fromRow(p: ProductRow): Form {
     commission: p.commission_type === 'percentage' ? String(p.commission_value / 100) : (p.commission_value / 100).toFixed(2),
     commission_display: p.commission_display, featured: p.featured, sales_page_url: p.sales_page_url ?? '', checkout_configuration_id: p.checkout_configuration_id ?? '',
     marketing_headline: p.marketing_headline ?? '', cta_text: p.cta_text ?? '', target_audience: p.target_audience ?? '', benefits: p.benefits.join('\n'),
-    rewardful_campaign_id: p.rewardful_campaign_id ?? '', promo_description: p.promo_description ?? '', promo_image_url: p.promo_image_url ?? '',
+    promo_description: p.promo_description ?? '', promo_image_url: p.promo_image_url ?? '',
     affiliate_instructions: p.affiliate_instructions ?? '', approved_claims: p.approved_claims.join('\n'), social_captions: p.social_captions.join('\n---\n'),
     email_templates: p.email_templates ?? [], max_downloads: p.max_downloads ? String(p.max_downloads) : '', access_days: p.access_days ? String(p.access_days) : '', status: p.status,
   };
@@ -47,8 +46,6 @@ export default function ProductEditor() {
   const [loaded, setLoaded] = useState(isNew);
   const [isSample, setIsSample] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
-  const [campaignError, setCampaignError] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetRow[]>([]);
   const [license, setLicense] = useState({ supplier_name: '', license_type: '', permitted_uses: '', verification_status: 'unverified' as 'unverified' | 'pending' | 'verified' | 'rejected', notes: '', license_document_key: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -70,7 +67,6 @@ export default function ProductEditor() {
 
   useEffect(() => {
     supabase.from('product_categories').select('*').order('name').then(({ data }) => setCategories((data as Category[]) ?? []));
-    api<{ campaigns: Campaign[] }>('/api/admin/rewardful/campaigns').then((r) => setCampaigns(r.campaigns)).catch((e) => setCampaignError(e.message));
     if (!id) return;
     (async () => {
       const [{ data: p }, { data: lic }] = await Promise.all([
@@ -98,7 +94,7 @@ export default function ProductEditor() {
       price_cents: price ?? -1, currency: form.currency, commission_type: form.commission_type, commission_value: commission ?? -1,
       commission_display: form.commission_display, featured: form.featured, sales_page_url: form.sales_page_url, checkout_configuration_id: form.checkout_configuration_id,
       marketing_headline: nn(form.marketing_headline), cta_text: nn(form.cta_text), target_audience: nn(form.target_audience), benefits: lines(form.benefits),
-      rewardful_campaign_id: form.rewardful_campaign_id, promo_description: nn(form.promo_description), promo_image_url: form.promo_image_url,
+      promo_description: nn(form.promo_description), promo_image_url: form.promo_image_url,
       affiliate_instructions: nn(form.affiliate_instructions), approved_claims: lines(form.approved_claims),
       social_captions: form.social_captions.split(/\n---\n/).map((s) => s.trim()).filter(Boolean),
       email_templates: form.email_templates.filter((t) => t.subject.trim() && t.body.trim()),
@@ -114,7 +110,7 @@ export default function ProductEditor() {
       const errs: Record<string, string> = {};
       for (const i of parsed.error.issues) errs[String(i.path[0])] ??= i.message;
       setErrors(errs);
-      const firstBad = [1, 2, 3, 4, 5].find((n) => ({ 1: ['name', 'slug', 'category_id', 'short_description', 'transformation_description', 'full_description'], 2: ['price_cents', 'commission_type', 'commission_value', 'commission_display'], 3: ['image_url', 'max_downloads', 'access_days'], 4: ['sales_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'], 5: ['rewardful_campaign_id', 'promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'] } as Record<number, string[]>)[n].some((f) => errs[f]));
+      const firstBad = [1, 2, 3, 4, 5].find((n) => ({ 1: ['name', 'slug', 'category_id', 'short_description', 'transformation_description', 'full_description'], 2: ['price_cents', 'commission_type', 'commission_value', 'commission_display'], 3: ['image_url', 'max_downloads', 'access_days'], 4: ['sales_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'], 5: ['promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'] } as Record<number, string[]>)[n].some((f) => errs[f]));
       if (firstBad) setStep(firstBad);
       setMsg({ kind: 'error', text: 'Please fix the highlighted fields — steps with problems are marked with “!”.' });
       return null;
@@ -134,6 +130,17 @@ export default function ProductEditor() {
     setMsg({ kind: 'success', text: 'Saved.' });
     if (isNew) navigate(`/admin/products/${res.data.id}/edit?step=${step}`, { replace: true });
     return res.data.id as string;
+  };
+
+  const markOwned = async () => {
+    if (!id) return;
+    const next = { ...license, supplier_name: 'Nexus Luma LLC', license_type: 'owned', permitted_uses: license.permitted_uses || 'Sold directly by Nexus Luma to end customers.', verification_status: 'verified' as const };
+    setLicense(next);
+    const { error } = await supabase.from('product_licenses').upsert(
+      { product_id: id, supplier_name: next.supplier_name, license_type: next.license_type, permitted_uses: next.permitted_uses, verification_status: 'verified', verified_at: new Date().toISOString(), notes: next.notes || null },
+      { onConflict: 'product_id' },
+    );
+    setMsg(error ? { kind: 'error', text: error.message } : { kind: 'success', text: 'Marked as owned by Nexus Luma.' });
   };
 
   const saveLicense = async () => {
@@ -226,7 +233,6 @@ export default function ProductEditor() {
   const priceCents = parseMoneyToCents(form.price);
   const commVal = form.commission_type === 'percentage' ? parsePercentToBps(form.commission) : parseMoneyToCents(form.commission);
   const est = priceCents != null && commVal != null ? estimateCommissionCents(priceCents, form.commission_type, Math.min(commVal, form.commission_type === 'fixed' ? priceCents : 10000)) : null;
-  const selectedCampaign = campaigns?.find((c) => c.id === form.rewardful_campaign_id);
 
   const fileInput = (type: AssetType, label: string) => (
     <div>
@@ -251,7 +257,7 @@ export default function ProductEditor() {
     2: ['price_cents', 'commission_type', 'commission_value', 'commission_display'],
     3: ['image_url', 'max_downloads', 'access_days'],
     4: ['sales_page_url', 'checkout_configuration_id', 'marketing_headline', 'cta_text', 'target_audience', 'benefits'],
-    5: ['rewardful_campaign_id', 'promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'],
+    5: ['promo_description', 'promo_image_url', 'affiliate_instructions', 'approved_claims', 'social_captions', 'email_templates'],
     6: [],
     7: [],
   };
@@ -263,7 +269,7 @@ export default function ProductEditor() {
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={isNew ? 'Add product' : 'Edit product'} title={isNew ? 'New product' : form.name || 'Edit product'}
-        description="Work through each step and save a draft at any time. Publishing runs the server checks for license, checkout, tracking and files.">
+        description="Work through each step and save a draft at any time. Publishing runs the server checks for license, checkout, affiliate tracking and files.">
         {!isNew && <StatusBadge status={form.status} />}
         {isSample && <Badge tone="amber">Sample</Badge>}
         <Link className="btn-secondary btn-sm" to="/admin/products">All products</Link>
@@ -290,7 +296,7 @@ export default function ProductEditor() {
       </nav>
 
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-      {live && <Alert kind="info">This product is live. Price, commission, campaign, checkout configuration, slug and sales page are locked — move it back to draft to change them.</Alert>}
+      {live && <Alert kind="info">This product is live. Price, commission, checkout configuration, slug and sales page are locked — move it back to draft to change them.</Alert>}
 
       <div className="card space-y-5 p-5 sm:p-7">
         <h2 className="h2">Step {step} — {STEPS[step - 1]}</h2>
@@ -331,7 +337,7 @@ export default function ProductEditor() {
               </Field>
             </div>
             <div className="rounded-xl border border-glow/25 bg-accent/10 p-4 text-sm">Estimated gross commission per qualifying sale: <strong className="text-white">{est != null ? formatMoney(est) : '—'}</strong></div>
-            {txt('commission_display', 'Commission terms text', { hint: 'Shown to affiliates, e.g. “40% per sale, approved after the 30-day refund window.” Must match the Rewardful campaign mapped in step 5.' })}
+            {txt('commission_display', 'Commission terms text', { hint: 'Shown to affiliates, e.g. “40% per sale, approved after the 30-day refund window.” The amount paid always comes from the price and commission above.' })}
           </>
         )}
 
@@ -371,7 +377,7 @@ export default function ProductEditor() {
 
         {step === 4 && (
           <>
-            {txt('sales_page_url', 'Sales page URL', { hint: 'Must be on a domain that loads the Rewardful script (see REWARDFUL_TRACKED_HOSTS).', disabled: live })}
+            {txt('sales_page_url', 'Sales page URL (optional)', { hint: 'Leave empty to use the hosted page /offer/<slug> (recommended). A custom page must be on this site’s domain or SALES_PAGE_HOSTS and start checkout through /api/checkout.', disabled: live })}
             {!form.sales_page_url && form.slug && <button type="button" className="btn-secondary btn-sm" onClick={() => set('sales_page_url', `${window.location.origin}/offer/${form.slug}`)}>Use the hosted sales page</button>}
             {txt('checkout_configuration_id', 'Stripe Price ID (optional)', { hint: 'Leave blank to charge the price from step 2. If set, it must match exactly or publishing is blocked.', disabled: live })}
             <div className="grid gap-5 md:grid-cols-2">
@@ -385,18 +391,10 @@ export default function ProductEditor() {
 
         {step === 5 && (
           <>
-            <Field label="Rewardful campaign" htmlFor="rewardful_campaign_id" error={errors.rewardful_campaign_id} hint="The campaign decides the commission Rewardful actually pays; it must match step 2.">
-              {campaigns ? (
-                <select id="rewardful_campaign_id" className="input" value={form.rewardful_campaign_id} onChange={(e) => set('rewardful_campaign_id', e.target.value)} disabled={live}>
-                  <option value="">Default campaign</option>
-                  {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.reward_type === 'percent' ? `${c.commission_percent}%` : formatMoney(c.commission_amount_cents ?? 0, c.commission_amount_currency ?? 'usd')}</option>)}
-                </select>
-              ) : (
-                <input id="rewardful_campaign_id" className="input" value={form.rewardful_campaign_id} onChange={(e) => set('rewardful_campaign_id', e.target.value)} disabled={live} />
-              )}
-            </Field>
-            {campaignError && <Alert kind="warning">Could not load Rewardful campaigns ({campaignError}). Check REWARDFUL_API_SECRET — publishing will be blocked until tracking can be verified.</Alert>}
-            {selectedCampaign?.days_until_commissions_are_due != null && <p className="muted">Commissions in this campaign become due after {selectedCampaign.days_until_commissions_are_due} days.</p>}
+            <Alert kind="info">
+              Affiliates get their own link automatically when they select this product: <code className="font-mono text-xs">{window.location.origin}/go/{form.slug || 'your-slug'}?ref=NL-AF-…</code>.
+              Commission is paid at the rate in step 2, locked in at the time of each sale.
+            </Alert>
             {txt('promo_description', 'Promotional description', { rows: 3 })}
             {txt('affiliate_instructions', 'Affiliate instructions', { rows: 3 })}
             {txt('approved_claims', 'Approved marketing claims (one per line)', { rows: 4 })}
@@ -422,6 +420,10 @@ export default function ProductEditor() {
 
         {step === 6 && (
           <>
+            <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+              <p className="text-sm text-white/85">Did Nexus Luma create this product? Owned products need no third-party license document.</p>
+              <button type="button" className="btn-secondary btn-sm" disabled={!id} onClick={() => void markOwned()}>Mark as owned by Nexus Luma</button>
+            </div>
             <div className="grid gap-5 md:grid-cols-2">
               <Field label="Supplier" htmlFor="lsup"><input id="lsup" className="input" value={license.supplier_name} onChange={(e) => setLicense({ ...license, supplier_name: e.target.value })} /></Field>
               <Field label="Commercial license type" htmlFor="ltype"><input id="ltype" className="input" value={license.license_type} onChange={(e) => setLicense({ ...license, license_type: e.target.value })} /></Field>
@@ -450,8 +452,8 @@ export default function ProductEditor() {
                 ['Category', categories.find((c) => c.id === form.category_id)?.name ?? '—'],
                 ['Price', priceCents != null ? formatMoney(priceCents) : '—'],
                 ['Commission', `${form.commission || '—'}${form.commission_type === 'percentage' ? '%' : ' $'} · est. ${est != null ? formatMoney(est) : '—'} per sale`],
-                ['Sales page', form.sales_page_url || '—'],
-                ['Rewardful campaign', selectedCampaign?.name ?? (form.rewardful_campaign_id || 'Default campaign')],
+                ['Sales page', form.sales_page_url || `${window.location.origin}/offer/${form.slug || '…'}`],
+                ['Affiliate link', `${window.location.origin}/go/${form.slug || '…'}?ref=NL-AF-…`],
                 ['Product files', `${deliverables.length} uploaded`],
                 ['License', `${license.verification_status}${license.license_document_key ? ' · document on file' : ' · no document'}`],
               ].map(([k, v]) => <div key={k} className="bg-night/90 p-3"><dt className="text-xs uppercase tracking-wider text-mist">{k}</dt><dd className="mt-1 break-words text-white">{v}</dd></div>)}

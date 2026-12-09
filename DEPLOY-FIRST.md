@@ -1,25 +1,24 @@
-# Nexus Luma — deployment handoff (updated)
+# Read this before deploying
 
-## What is packaged
-The complete existing application, Netlify functions, database migrations, affiliate and customer flows, R2 delivery, Stripe Checkout, Rewardful tracking, Resend emails, and the new safe deployment preflight (`npm run preflight`). Existing code and assets were preserved.
+Uploading the site to Netlify and setting the variables is **not enough on its own**. Each provider also needs one-time setup that only you can do with your own accounts:
 
-## IMPORTANT: uploading the ZIP and setting Netlify variables is NOT sufficient by itself
-Netlify cannot create your Supabase schema, configure Stripe/Rewardful webhooks, verify Resend DNS, create R2 buckets, provision admin permissions, or approve payment processing. Those provider-side steps are unavoidable. The legal pages still contain explicit draft placeholders and require your business review before selling.
+1. Create the Supabase schema.
+2. Add the Stripe webhook.
+3. Optionally, enable Stripe Connect for payouts.
+4. Create the R2 token and move paid files into a private bucket.
+5. Verify your Resend domain.
+6. Create the first administrator.
 
-## Launch sequence
-1. Create your Supabase project and apply ALL SQL files under `supabase/migrations` in filename order. Configure Auth email verification, redirect URLs, and Realtime publication. See `docs/HANDOFF.md`.
-2. Create private and public R2 buckets; configure R2 API credentials, browser upload CORS, and migrate paid ZIP files into the **private** bucket.
-3. Configure Stripe and Rewardful using the SAME Stripe merchant account. In Rewardful verify actual campaign commission percentages for every product. Rewardful allows only one campaign membership per affiliate; different product commission tiers require a verified supported strategy.
-4. Verify Resend sending domain and configure Supabase Auth SMTP as needed.
-5. Configure Netlify build command `npm run build`, publish `dist`, functions `netlify/functions` (already set in `netlify.toml`). Add the variables listed in `.env.example` to the proper Netlify scopes. `VITE_` values are exposed to the browser; never put secrets there.
-6. Configure webhook URLs: `https://YOUR-DOMAIN/api/webhooks/stripe` and `https://YOUR-DOMAIN/api/webhooks/rewardful`, including their actual signing secrets. Configure Netlify custom domain and Rewardful tracked hosts.
-7. Provision admin via `npm run provision-admin` after the admin Auth account exists, then create real licensed products, register R2 objects, configure Stripe prices and Rewardful campaign, and publish.
-8. Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, and `npm run preflight` with env configured. Run `npm run test:db` against a safe test database.
-9. Run an actual **test-mode** affiliate signup → link → sale → Stripe webhook → Rewardful confirmation → dashboard → email → R2 download → refund → reversal. Do not assume mocks prove provider compatibility.
-10. Replace legal placeholders and complete refund, privacy, affiliate, and licensing policies before accepting real orders.
+Follow **[docs/HANDOFF.md](docs/HANDOFF.md)** from §1 to §9. Then run the test-mode acceptance test in §8 before accepting real payments.
 
-## Rewardful integration
-The existing `index.html` loads the official `rw.js` script with public identifier `65777b` from the Netlify build setting. The existing checkout service passes a nonblank Rewardful referral UUID as Stripe `client_reference_id` and uses `customer_creation: 'always'` for one-time payments. This matches the server-side checkout instructions shown in the Rewardful setup screenshot. It still needs an actual provider test.
+Quick order:
 
-## Verification status
-Automated dependency installation timed out in the audit environment, so build/test execution **has not been certified**. This package should be treated as a deploy candidate requiring the tests above, not as a verified live production deployment. No secrets are included.
+1. `supabase/migrations/*.sql`: apply all of them, in filename order.
+2. Set the Netlify environment variables from `.env.example`, then deploy. The build settings come from `netlify.toml` (Node 22).
+3. Register the Stripe webhook at `https://<site>/api/webhooks/stripe`, with the events listed in HANDOFF §4.2.
+4. Sign up on the site, then run `npm run provision-admin`.
+5. Create and publish your products.
+6. Go to Admin → Integrations and run **Test connection** for every service.
+7. Run the acceptance test (HANDOFF §8).
+
+Rewardful is **no longer used**. Tracking, commissions and payouts are now built into the platform, so you can cancel that subscription.

@@ -1,6 +1,6 @@
 import { Alert, PageHeader, Spinner } from '../../components/ui';
 import { formatMoney } from '../../lib/format';
-import { MetricGrid, useMetrics } from './AdminOverview';
+import { FinanceBreakdown, useMetrics } from './AdminOverview';
 
 export default function AdminAnalytics() {
   const { m, error } = useMetrics();
@@ -11,10 +11,10 @@ export default function AdminAnalytics() {
       {!m && !error && <Spinner />}
       {m && (
         <>
-          <MetricGrid m={m} />
+          <FinanceBreakdown m={m} />
           <div className="grid gap-6 lg:grid-cols-3">
             <Table title="Top products" head={['Product', 'Orders', 'Sales']} rows={m.top_products.map((p) => [p.name, p.orders, formatMoney(p.sales_cents)])} />
-            <Table title="Top affiliates" head={['Affiliate', 'Conversions', 'Sales']} rows={m.top_affiliates.map((a) => [a.full_name || a.id.slice(0, 8), a.conversions, formatMoney(a.sales_cents)])} />
+            <Table title="Top affiliates" head={['Affiliate', 'Sales', 'Referred', 'Commission']} rows={m.top_affiliates.map((a) => [`${a.public_id} ${a.full_name}`.trim(), a.conversions, formatMoney(a.sales_cents), formatMoney(a.commission_cents)])} />
             <Table title="Sales by category" head={['Category', 'Orders', 'Sales']} rows={m.sales_by_category.map((c) => [c.category, c.orders, formatMoney(c.sales_cents)])} />
           </div>
         </>

@@ -21,6 +21,25 @@ export function estimateCommissionCents(
   return Math.floor((priceCents * value) / 10_000);
 }
 
+/**
+ * Commission for a confirmed sale. The basis is what the customer paid for the product,
+ * excluding tax (and after any discount). Fixed commissions never exceed the basis.
+ */
+export function commissionForSale(basisCents: number, type: CommissionType, value: number): number {
+  return estimateCommissionCents(basisCents, type, value);
+}
+
+/**
+ * Commission remaining after a (partial) refund, proportional to the share of the payment kept.
+ * Integer arithmetic; rounds down so the affiliate is never overpaid.
+ */
+export function commissionAfterRefund(originalCommissionCents: number, totalPaidCents: number, refundedCents: number): number {
+  assertCents(originalCommissionCents, 'commission');
+  if (totalPaidCents <= 0 || refundedCents >= totalPaidCents) return 0;
+  if (refundedCents <= 0) return originalCommissionCents;
+  return Math.floor((originalCommissionCents * (totalPaidCents - refundedCents)) / totalPaidCents);
+}
+
 export function formatMoney(cents: number, currency = 'usd'): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(
     cents / 100,

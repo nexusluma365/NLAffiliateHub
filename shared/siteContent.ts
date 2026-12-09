@@ -23,15 +23,15 @@ export const DEFAULT_FAQ: FaqItem[] = [
   },
   {
     q: 'How do I get my promotional links?',
-    a: 'After your account is active, choose a product and open its promotion center. Your unique tracked link for that product is generated automatically and is ready to copy.',
+    a: 'After your account is active, open a product and click Promote This Product. Your unique tracking link (for example /go/product-name?ref=NL-AF-001234) is created instantly and is ready to copy.',
   },
   {
     q: 'Can I promote multiple products?',
-    a: 'Yes. One affiliate account can select any number of published products. Each product has its own promotional link, sales page and marketing materials.',
+    a: 'You can promote up to two products at a time. Each product has its own tracking link, sales page and marketing materials. You can replace a product whenever you like — your past clicks, sales and commissions are kept.',
   },
   {
     q: 'How are sales tracked?',
-    a: 'Referral tracking is handled by Rewardful. When a visitor arrives through your link and completes checkout, the sale is attributed to you according to the attribution rules of your affiliate campaign.',
+    a: 'Every click on your link is recorded instantly. If that visitor buys the same product within 30 days, the sale is credited to you once Stripe confirms the payment (if they clicked several affiliates’ links, the most recent click counts).',
   },
   {
     q: 'How much commission can I earn?',
@@ -39,7 +39,7 @@ export const DEFAULT_FAQ: FaqItem[] = [
   },
   {
     q: 'When and how are commissions paid?',
-    a: 'Commissions stay pending through the refund window, then become approved. Approved commissions are paid through the payout method you configure in the affiliate portal. The payout schedule and minimum are described in the Affiliate Agreement. A commission is shown as paid only after the payout provider confirms payment.',
+    a: 'Commissions stay pending through the refund window, then become approved. Approved commissions are paid through the payout method you choose in your dashboard — bank deposit via Stripe or payment to your PayPal email. The payout schedule and minimum are described in the Affiliate Agreement. A commission is shown as paid only after the payment is sent.',
   },
   {
     q: 'Do I need a website or large following?',

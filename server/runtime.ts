@@ -1,6 +1,5 @@
 // Builds production dependencies from validated environment variables (server-side only).
-import { adminAlertEmails, getEnv, trackedHosts, type Env } from './env';
-import { RewardfulClient } from './clients/rewardful';
+import { adminAlertEmails, getEnv, salesPageHosts, trackingHashSecret, type Env } from './env';
 import { createStripeGateway } from './clients/stripe';
 import { R2Storage } from './clients/r2';
 import { ResendMailer } from './clients/email';
@@ -17,7 +16,6 @@ export function runtime(): { env: Env; deps: Deps } {
   const deps: Deps = {
     repo: new SupabaseRepo(createServiceClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)),
     stripe: createStripeGateway(env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET),
-    rewardful: new RewardfulClient({ apiSecret: env.REWARDFUL_API_SECRET, logger }),
     storage: new R2Storage({
       accountId: env.R2_ACCOUNT_ID,
       endpoint: env.R2_ENDPOINT,
@@ -32,11 +30,14 @@ export function runtime(): { env: Env; deps: Deps } {
     config: {
       appBaseUrl: env.APP_BASE_URL,
       supportEmail: env.SUPPORT_EMAIL,
-      trackedHosts: trackedHosts(env),
-      defaultCampaignId: env.REWARDFUL_DEFAULT_CAMPAIGN_ID || undefined,
+      salesPageHosts: salesPageHosts(env),
       autoApproveAffiliates: env.AFFILIATE_AUTO_APPROVE === 'true',
       downloadUrlTtlSeconds: env.DOWNLOAD_URL_TTL_SECONDS,
       adminAlertEmails: adminAlertEmails(env),
+      ipHashSecret: trackingHashSecret(env),
+      automaticTax: env.STRIPE_AUTOMATIC_TAX === 'true',
+      connectEnabled: env.STRIPE_CONNECT_ENABLED === 'true',
+      connectCountry: env.STRIPE_CONNECT_COUNTRY,
     },
   };
   cached = { env, deps };
