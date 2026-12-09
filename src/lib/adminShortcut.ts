@@ -19,7 +19,8 @@ export function useAdminShortcut() {
   const { session, profile } = useAuth();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'a' || e.altKey || e.shiftKey) return;
+      // Autofill and IME fire keydown events without a key.
+      if (typeof e.key !== 'string' || e.key.toLowerCase() !== 'a' || e.altKey || e.shiftKey) return;
       const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
       if (!(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
       if (isEditable(e.target) || isEditable(document.activeElement)) return;
