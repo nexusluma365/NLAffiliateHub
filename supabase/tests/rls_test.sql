@@ -283,4 +283,29 @@ do $$ begin
 end $$;
 reset role;
 
+-- Account settings hardening (20261212000000): terms acceptance is server-managed, and a verified
+-- auth email change is copied to the profile.
+set role authenticated;
+set request.jwt.claims = '{"role":"authenticated","sub":"00000000-0000-0000-0000-00000000000a"}';
+do $$ begin
+  begin
+    update public.affiliates set terms_accepted_at = now() - interval '5 years';
+    raise exception 'affiliate rewrote terms_accepted_at';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.affiliates set application_date = now() - interval '5 years';
+    raise exception 'affiliate rewrote application_date';
+  exception when insufficient_privilege then null;
+  end;
+  update public.affiliates set website_url = 'https://alice.example.com';
+  if (select website_url from public.affiliates) <> 'https://alice.example.com' then raise exception 'affiliate cannot edit website'; end if;
+end $$;
+reset role;
+update auth.users set email = 'Alice.New@Example.com' where id = '00000000-0000-0000-0000-00000000000a';
+do $$ begin
+  if not exists (select 1 from public.profiles where email = 'alice.new@example.com') then raise exception 'auth email change not synced to profile'; end if;
+end $$;
+update auth.users set email = 'alice@example.com' where id = '00000000-0000-0000-0000-00000000000a';
+
 select 'ALL RLS TESTS PASSED' as result;

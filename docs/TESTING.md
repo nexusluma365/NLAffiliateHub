@@ -15,7 +15,7 @@ No live Stripe, Supabase project, R2 bucket, Resend domain or Netlify site was a
 ```bash
 npm ci
 npm run typecheck   # browser and server TypeScript (strict)
-npm test            # 128 Vitest tests
+npm test            # 136 Vitest tests
 npm run test:db     # every migration + RLS/ledger/concurrency tests on a throwaway local PostgreSQL 15+
 npm run build       # production build + prerendered SEO heads
 VITE_SUPABASE_URL=http://supabase.test VITE_SUPABASE_ANON_KEY=test npx vite build && CHROME_PATH=… npm run test:ui
@@ -29,7 +29,7 @@ npm run preflight   # with your production env loaded: checks variables without 
 | Dependency install (`npm ci` in a clean copy) | Automated, real | Passed; see the delivery note |
 | `npm run typecheck` (browser + server, `strict`, `noUnusedLocals`/`noUnusedParameters`) | Automated, real | **Passed**, 0 errors |
 | Linting | — | No ESLint configuration exists in the project. TypeScript strict mode plus the unused-code checks act as the static gate. ESLint was not added, to avoid introducing new tooling. |
-| `npm test` (9 files, **128 tests**) | Automated, simulated | **128 / 128 passed** |
+| `npm test` (10 files, **136 tests**) | Automated, simulated | **136 / 136 passed** |
 | `npm run test:embed`: embed script in real Chrome on a simulated external sales domain (13 checks) | Automated, real browser | **Passed** |
 | `npm run test:db`: all 6 migrations on a fresh PostgreSQL, then `rls_test.sql`, `ledger_test.sql`, `external_test.sql` and the concurrency script | Automated, **real PostgreSQL** | **Passed**: all RLS tests, all ledger tests, all concurrency tests |
 | `npm run build` (Vite production bundle + prerendered heads) | Automated, real | **Passed** |

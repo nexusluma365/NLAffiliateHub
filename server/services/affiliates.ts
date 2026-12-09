@@ -62,7 +62,7 @@ export async function onboardAffiliate(deps: Deps, user: AuthUser, productId?: s
     email: {
       subject: 'Welcome to the Nexus Luma affiliate program',
       paragraphs: [`Your affiliate account is ready. Your affiliate ID is ${affiliate.public_id}.`, 'Choose up to two products to promote, copy your unique tracking links and start sharing. Clicks, sales and commissions appear in your dashboard automatically.'],
-      cta: { label: 'Choose my products', path: '/dashboard/marketplace' },
+      cta: { label: 'Choose my products', path: '/dashboard/my-products#choose' },
     },
   }).catch((err) => deps.logger.warn('welcome notice failed', { err }));
   return { status: 'ready', affiliateId: affiliate.id, publicId: affiliate.public_id, enrollment };
@@ -88,7 +88,7 @@ export async function setAffiliateStatus(deps: Deps, actorAuthId: string, affili
       kind: 'approved', title: 'You are approved',
       body: 'Your affiliate account is active. Choose your products and copy your tracking links.',
       dedupeKey: `approved:${affiliate.id}:${affiliate.approved_at ?? ''}:${action}`,
-      email: { subject: 'Your Nexus Luma affiliate account is approved', paragraphs: ['Your affiliate account is active.', `Your affiliate ID is ${affiliate.public_id}. Choose up to two products and your unique tracking links are created instantly.`], cta: { label: 'Choose my products', path: '/dashboard/marketplace' } },
+      email: { subject: 'Your Nexus Luma affiliate account is approved', paragraphs: ['Your affiliate account is active.', `Your affiliate ID is ${affiliate.public_id}. Choose up to two products and your unique tracking links are created instantly.`], cta: { label: 'Choose my products', path: '/dashboard/my-products#choose' } },
     }).catch((err) => deps.logger.warn('approval notice failed', { err }));
   } else {
     await notifyAffiliate(deps, affiliate.id, {
