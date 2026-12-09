@@ -38,8 +38,8 @@ async function landOnSalesPage(ctx: Awaited<ReturnType<typeof externalProduct>>)
   return new URL(go.location);
 }
 
-function buy(ctx: { deps: Parameters<typeof buyRedirect>[0] }, query: string, ua = UA, client = 'buyer') {
-  return buyRedirect(ctx.deps, { slug: 'smart-credit', url: `${APP}/buy/smart-credit${query}`, method: 'GET', headers: new Headers({ 'user-agent': ua }), clientKey: client });
+function buy(ctx: { deps: Parameters<typeof buyRedirect>[0] }, query: string, ua = UA, client = 'buyer', cookie?: string) {
+  return buyRedirect(ctx.deps, { slug: 'smart-credit', url: `${APP}/pay/smart-credit${query}`, method: 'GET', headers: new Headers({ 'user-agent': ua, ...(cookie ? { cookie } : {}) }), clientKey: client });
 }
 
 describe('redirect safety', () => {
@@ -94,6 +94,24 @@ describe('external sales page + Buy Now', () => {
     // A double press within the window reuses the same session.
     await buy(ctx, `?nlc=${encodeURIComponent(nlc)}`);
     expect(ctx.stripe.sessions).toHaveLength(1);
+  });
+
+  it('the permanent Pay URL credits the affiliate via the first-party cookie even without the script', async () => {
+    const ctx = await externalProduct();
+    const go = await handleGo(ctx.deps, { method: 'GET', url: `${APP}/go/smart-credit?ref=${ctx.publicId}`, headers: new Headers({ 'user-agent': UA }), clientIp: null });
+    await buy(ctx, '', UA, 'buyer-cookie', go.setCookie!.split(';')[0]);
+    expect(ctx.stripe.params[0].metadata!.affiliate_id).toBe(ctx.affiliate.id);
+    expect(ctx.stripe.params[0].line_items![0].price_data!.unit_amount).toBe(9700);
+  });
+
+  it('the same Pay URL creates a fresh Stripe session for every buyer and picks up price changes', async () => {
+    const ctx = await externalProduct();
+    const a = await buy(ctx, '', UA, 'buyer-a');
+    const b = await buy(ctx, '', UA, 'buyer-b');
+    expect(a).not.toBe(b);
+    ctx.repo.products.get(ctx.product.id)!.price_cents = 12700; // admin changed the price (after unpublish/republish)
+    await buy(ctx, '', UA, 'buyer-c');
+    expect(ctx.stripe.params.map((p) => p.line_items![0].price_data!.unit_amount)).toEqual([9700, 9700, 12700]);
   });
 
   it('forged or missing click ids buy at full price with no affiliate credit', async () => {

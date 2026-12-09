@@ -20,7 +20,7 @@ export default function CheckoutUnavailable() {
       <h1 className="display text-3xl sm:text-4xl">Checkout unavailable</h1>
       <p className="text-mist">{reason}</p>
       <div className="flex flex-wrap gap-3">
-        {safeSlug && <a className="btn-primary" href={`/buy/${safeSlug}`}>Try again</a>}
+        {safeSlug && <a className="btn-primary" href={`/pay/${safeSlug}`}>Try again</a>}
         <Link className="btn-secondary" to="/contact">Contact support</Link>
       </div>
     </div>

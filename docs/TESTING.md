@@ -15,7 +15,7 @@ No live Stripe, Supabase project, R2 bucket, Resend domain or Netlify site was a
 ```bash
 npm ci
 npm run typecheck   # browser and server TypeScript (strict)
-npm test            # 126 Vitest tests
+npm test            # 128 Vitest tests
 npm run test:db     # every migration + RLS/ledger/concurrency tests on a throwaway local PostgreSQL 15+
 npm run build       # production build + prerendered SEO heads
 VITE_SUPABASE_URL=http://supabase.test VITE_SUPABASE_ANON_KEY=test npx vite build && CHROME_PATH=… npm run test:ui
@@ -29,7 +29,8 @@ npm run preflight   # with your production env loaded: checks variables without 
 | Dependency install (`npm ci` in a clean copy) | Automated, real | Passed; see the delivery note |
 | `npm run typecheck` (browser + server, `strict`, `noUnusedLocals`/`noUnusedParameters`) | Automated, real | **Passed**, 0 errors |
 | Linting | — | No ESLint configuration exists in the project. TypeScript strict mode plus the unused-code checks act as the static gate. ESLint was not added, to avoid introducing new tooling. |
-| `npm test` (9 files, **126 tests**) | Automated, simulated | **126 / 126 passed** |
+| `npm test` (9 files, **128 tests**) | Automated, simulated | **128 / 128 passed** |
+| `npm run test:embed`: embed script in real Chrome on a simulated external sales domain (13 checks) | Automated, real browser | **Passed** |
 | `npm run test:db`: all 6 migrations on a fresh PostgreSQL, then `rls_test.sql`, `ledger_test.sql`, `external_test.sql` and the concurrency script | Automated, **real PostgreSQL** | **Passed**: all RLS tests, all ledger tests, all concurrency tests |
 | `npm run build` (Vite production bundle + prerendered heads) | Automated, real | **Passed** |
 | Bundle secret scan: `dist/assets` searched for service-role, Stripe, R2 and Resend key names, `sk_` / `whsec_` values, and server-only function names | Automated, real | **Passed**: none found |
@@ -150,6 +151,8 @@ npm run preflight   # with your production env loaded: checks variables without 
 | Only exact, approved https hosts are used for redirects (no open redirects, no `host.evil.io` tricks) | Simulated |
 | Click ids must carry a valid HMAC signature; forged or unsigned ids give no credit | Simulated |
 | Affiliate link → external sales page keeps a signed click id; Buy Now charges the database price, ignores price/commission in the URL, and credits the affiliate | Simulated |
+| The permanent Pay URL credits the affiliate through the first-party cookie even without the script, creates a fresh session per buyer, and picks up price changes | Simulated |
+| Embed script: plain pasted Pay URL links get the signed code; attribution persists across pages; other domains untouched; late-added buttons wired; invalid codes ignored; thank-you box renders text only, strips the token from the address bar and survives a refresh | Real browser |
 | Double Buy Now press reuses one Stripe session; bots never create sessions; drafts go to a safe "unavailable" page | Simulated |
 | Returning from Stripe **before** the webhook fulfils once, records the $48.50 commission, sends the buyer to the approved thank-you page with an access token; the late webhook and a refresh change nothing | Simulated |
 | Access tokens expire after 24 hours, can't be guessed, and can't unlock other orders; unpaid sessions never get a token | Simulated |

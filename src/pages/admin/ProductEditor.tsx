@@ -10,7 +10,7 @@ import { formatBytes, formatMoney } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AssetRow, Category, ProductRow } from '../../lib/types';
 import { scrollToTop } from '../../lib/smoothScroll';
-import { SalesPageIntegration } from '../../components/admin/SalesPageIntegration';
+import { PayUrlBar, SalesPageIntegration, payUrl } from '../../components/admin/SalesPageIntegration';
 
 interface Check { key: string; ok: boolean; message: string }
 
@@ -297,7 +297,8 @@ export default function ProductEditor() {
       </nav>
 
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-      {live && <Alert kind="info">This product is live. Price, commission, checkout configuration, slug and sales page are locked — move it back to draft to change them.</Alert>}
+      {live && <Alert kind="info">This product is live. Price, commission, checkout configuration, slug and sales page are locked — Unpublish to change them.</Alert>}
+      {!isNew && form.slug && <PayUrlBar slug={form.slug} published={live} />}
 
       <div className="card space-y-5 p-5 sm:p-7">
         <h2 className="h2">Step {step} — {STEPS[step - 1]}</h2>
@@ -380,7 +381,7 @@ export default function ProductEditor() {
           <>
             {txt('sales_page_url', 'Sales Page URL', { hint: 'Where affiliate links send visitors, e.g. https://smartcreditmethod.com. Leave empty to use the hosted page /offer/<slug>. External domains must be approved in Admin → Settings → Approved domains.', disabled: live })}
             {txt('thank_you_page_url', 'Thank-You Page URL (optional)', { hint: 'Where buyers go after Stripe confirms payment, e.g. https://smartcreditmethod.com/thank-you. Add the Download box snippet there. Leave empty to use the hosted thank-you and download page.' })}
-            {form.slug && <SalesPageIntegration slug={form.slug} salesPageUrl={form.sales_page_url} thankYouUrl={form.thank_you_page_url} published={live} />}
+            {form.slug && <SalesPageIntegration productId={id} slug={form.slug} salesPageUrl={form.sales_page_url} thankYouUrl={form.thank_you_page_url} published={live} />}
             {txt('checkout_configuration_id', 'Stripe Price ID (optional)', { hint: 'Leave blank to charge the price from step 2. If set, it must match exactly or publishing is blocked.', disabled: live })}
             <div className="grid gap-5 md:grid-cols-2">
               {txt('marketing_headline', 'Marketing headline')}
@@ -456,6 +457,7 @@ export default function ProductEditor() {
                 ['Commission', `${form.commission || '—'}${form.commission_type === 'percentage' ? '%' : ' $'} · est. ${est != null ? formatMoney(est) : '—'} per sale`],
                 ['Sales page', form.sales_page_url || `${window.location.origin}/offer/${form.slug || '…'}`],
                 ['Thank-you page', form.thank_you_page_url || `${window.location.origin}/checkout/success (hosted)`],
+                ['Pay URL (Buy Now button)', form.slug ? payUrl(form.slug) : '—'],
                 ['Affiliate link', `${window.location.origin}/go/${form.slug || '…'}?ref=NL-AF-…`],
                 ['Product files', `${deliverables.length} uploaded`],
                 ['License', `${license.verification_status}${license.license_document_key ? ' · document on file' : ' · no document'}`],

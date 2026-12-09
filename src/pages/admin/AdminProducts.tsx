@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Badge, PageHeader, Spinner, StatusBadge } from '../../components/ui';
+import { Alert, Badge, CopyButton, PageHeader, Spinner, StatusBadge } from '../../components/ui';
 import { formatCommission, formatDate, formatMoney } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { ProductRow } from '../../lib/types';
@@ -41,7 +41,7 @@ export default function AdminProducts() {
       {!list ? <Spinner /> : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Name</th><th>Status</th><th>Price</th><th>Commission</th><th>Updated</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Status</th><th>Price</th><th>Commission</th><th>Pay URL</th><th>Updated</th><th /></tr></thead>
             <tbody className="divide-y divide-line">
               {list.map((p) => (
                 <tr key={p.id}>
@@ -49,6 +49,7 @@ export default function AdminProducts() {
                   <td><StatusBadge status={p.status} /></td>
                   <td>{formatMoney(p.price_cents, p.currency)}</td>
                   <td>{formatCommission(p.commission_type, p.commission_value, p.currency)}</td>
+                  <td><CopyButton text={`${window.location.origin}/pay/${p.slug}`} label="Copy Pay URL" copiedLabel="Copied" className="btn-ghost btn-sm" toastText="Pay URL copied" /></td>
                   <td>{formatDate(p.updated_at)}</td>
                   <td>{(p.status === 'draft' || p.is_sample) && <button className="text-sm text-red-300 underline" onClick={() => void remove(p)}>Delete</button>}</td>
                 </tr>

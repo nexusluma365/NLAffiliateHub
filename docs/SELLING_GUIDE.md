@@ -15,7 +15,7 @@ In **Admin → Products → Add Product**:
 | **1. Product Details** | Title, slug (the product's URL name, e.g. `smart-credit`), category, short and full description. |
 | **2. Pricing & Commission** | Price in USD (stored in cents), commission type (% or fixed) and value. The form shows the estimated affiliate earnings per sale. Optionally, paste a Stripe Price ID; it must match the price. |
 | **3. Images & Files** | Upload the cover image. Then either upload the paid file, or use **Register an existing file** with its key in the private bucket, e.g. `deliverables/complete-digital-skill-bundle/Complete Digital Skill Bundle.zip`. Optionally set a download limit or access period. |
-| **4. Sales Page & Checkout** | **Sales Page URL** (e.g. `https://smartcreditmethod.com`), or leave it empty to use the hosted page. **Thank-You Page URL** (optional). The **Sales Page Integration** panel shows your Buy Now code. |
+| **4. Sales Page & Checkout** | **Sales Page URL** (e.g. `https://smartcreditmethod.com`), or leave it empty to use the hosted page. **Thank-You Page URL** (optional). Copy the **Pay URL** into your sales page's Buy Now button. |
 | **5. Affiliate Resources** | Promotional copy, images, captions, email templates, approved claims. |
 | **6. Licensing** | Click **Mark as owned by Nexus Luma**. |
 | **7. Review & Publish** | Click **Validate**, then **Publish to marketplace**. |
@@ -35,38 +35,51 @@ Once published, the product appears in the marketplace immediately, and affiliat
 
 **Archive** hides a product but keeps its sales history. Only drafts without orders can be deleted.
 
-## 2. Put a Buy Now button on any website
+## 2. The Pay URL: connect any sales page to checkout
 
-Open the product, go to step 4, and copy the code from **Sales Page Integration**.
+Every product automatically gets a permanent, reusable **Pay URL**:
 
-**On the sales page:**
-```html
-<script src="https://<your-site>/embed/nexusluma.js" defer></script>
-<a href="https://<your-site>/buy/smart-credit" data-nexusluma-buy="smart-credit">Buy Now</a>
 ```
-- You can style the link however you like. To use an existing button, add `data-nexusluma-buy="<slug>"` to it and load the script once per page.
-- Every button sends the buyer to Nexus Luma's Stripe Checkout, at the price stored in the database. Nothing on the page can change the price, the commission or the affiliate.
-- The script remembers the affiliate's click code (`?nlc=…`) on your sales site for up to 30 days. A visitor can browse several pages before buying and the affiliate still gets credit.
-- Without JavaScript the link still works, but the sale is not credited to an affiliate.
+https://<your-site>/pay/<product-slug>
+```
 
-**On the thank-you page** (if you set one):
+You'll find it at the top of the product editor and in **Admin → Products**, each with a **Copy Pay URL** button.
+
+**Connect a sales page in two steps:**
+1. **Paste the Pay URL into your Buy Now button**, as the button's link. Paste it into every Buy button on the page.
+2. **Add the script once to your sales site**, in the header or footer of every page:
+   ```html
+   <script src="https://<your-site>/embed/nexusluma.js" defer></script>
+   ```
+   The script carries the affiliate's signed click code (`?nlc=…`) to any link that points to a Pay URL. Affiliates are then credited even though the sales page is on a different domain, and even if the visitor browses several pages first.
+
+   Without the script, the Pay URL still works and most browsers still credit the affiliate through a first-party cookie. The script makes it reliable everywhere. Elements with `data-nexusluma-buy="<slug>"` work too.
+
+**On the thank-you page** (if you set one), paste the download box:
 ```html
 <script src="https://<your-site>/embed/nexusluma.js" defer></script>
 <div data-nexusluma-download></div>
 ```
-The box shows the product name and a **Download Now** button. It still works if the buyer refreshes the page.
 
-**What happens at checkout**
-1. Buyer clicks Buy Now → `https://<your-site>/buy/<slug>?nlc=…`.
-2. The server looks up the product and price, checks the click code, records the commission rate, and opens Stripe Checkout.
-3. Buyer pays, and Stripe returns them to `https://<your-site>/api/checkout/complete`.
-4. The server confirms the payment with Stripe and records the order once. This works even if Stripe's webhook is late. It then creates a download link that is valid for 24 hours.
-5. Buyer lands on your thank-you page with `?nl_access=…`, and the download box uses it. If no thank-you page is set, or its domain isn't approved, they land on the hosted page instead.
-6. The buyer also receives an email with a private download link. A lost link can be re-sent at `/order/recover`.
+**What happens when a customer clicks Buy Now**
+1. The Pay URL `https://<your-site>/pay/<slug>?nlc=…` creates a **fresh Stripe Checkout Session** at the product's current price from the database. The URL never expires, and each customer gets their own session. Nothing in the URL or on the page can change the price, the commission, or which affiliate is credited.
+2. The customer pays on Stripe, and Stripe returns them to `https://<your-site>/api/checkout/complete`.
+3. The server confirms with Stripe that the payment is paid, then records the order and the affiliate's commission once. This works even if Stripe's webhook is late.
+4. The customer lands on your thank-you page with a download link valid for 24 hours, and also receives it by email. A lost link can be re-sent at `/order/recover`.
 
-**Pressing Back on Stripe** returns the buyer to your sales page with `?nl_checkout=canceled`.
+**Pressing Back on Stripe** returns the customer to your sales page.
 
-**Test checkout:** step 4 → **Test checkout** opens real Stripe Checkout. While Stripe is in test mode, use card 4242 4242 4242 4242.
+**Test Checkout:** step 4 of the product editor (or the Pay URL bar). While Stripe is in test mode, use card 4242 4242 4242 4242.
+
+**Payment Integration Status** (step 4) shows, live:
+
+| Item checked | What "OK" means |
+|---|---|
+| Stripe checkout | Stripe is configured and the price is valid |
+| Digital delivery | The file exists in private storage |
+| Sales page & affiliate tracking | The sales page is on an approved domain |
+| Thank-you page | The thank-you page is on an approved domain |
+| Published | The product is live, so the Pay URL accepts payments |
 
 ## 3. How affiliate tracking works
 

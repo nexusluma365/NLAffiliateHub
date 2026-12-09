@@ -49,7 +49,8 @@ npm ci
 npm run dev:demo     # local UI with an in-memory demo backend (no accounts needed) → http://localhost:5480
 npx netlify dev      # full local stack with your .env (http://localhost:8888)
 npm run typecheck
-npm test             # 126 unit/integration tests (providers simulated)
+npm test             # 128 unit/integration tests (providers simulated)
+npm run test:embed   # sales-page script in real Chrome (set CHROME_PATH)
 npm run test:db      # migrations + RLS + ledger + concurrency tests on a throwaway local PostgreSQL
 npm run build
 npm run preflight    # checks production env vars without printing secrets

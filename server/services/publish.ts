@@ -129,7 +129,7 @@ async function checkTracking(deps: Deps, product: Product): Promise<Check> {
   return {
     key: 'tracking',
     ok: true,
-    message: `Affiliate links (/go/${product.slug}?ref=…) will redirect to ${page} and pay ${formatMoney(commission, product.currency)} per full-price sale.`,
+    message: `Affiliate links (/go/${product.slug}?ref=…) go to ${page}; its Buy Now button should link to the Pay URL /pay/${product.slug}. Pays ${formatMoney(commission, product.currency)} per full-price sale.`,
   };
 }
 

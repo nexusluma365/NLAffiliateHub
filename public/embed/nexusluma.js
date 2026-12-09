@@ -1,10 +1,11 @@
 /*! Nexus Luma checkout & delivery embed — https://<your-site>/embed/nexusluma.js
  *
- * SALES PAGE: add buttons/links with data-nexusluma-buy="<product-slug>":
- *   <a data-nexusluma-buy="smart-credit" href="https://<your-site>/buy/smart-credit">Buy Now</a>
- * The script keeps the affiliate click id (?nlc=…) that the /go link added — across every page of the
- * sales site — and attaches it to the Buy link. Checkout is created by the Nexus Luma server at the
- * product's real price; nothing on the page can change the price, commission or affiliate.
+ * SALES PAGE: paste the product's Pay URL into your Buy Now button as a normal link:
+ *   <a href="https://<your-site>/pay/smart-credit">Buy Now</a>
+ * and load this script once per page. It keeps the affiliate click id (?nlc=…) that the /go link added —
+ * across every page of the sales site — and attaches it to every link pointing to a Pay URL.
+ * (data-nexusluma-buy="<slug>" on any element also works.) Checkout is created by the Nexus Luma server
+ * at the product's real price; nothing on the page can change the price, commission or affiliate.
  *
  * THANK-YOU PAGE: add <div data-nexusluma-download></div>. After a verified payment the buyer arrives with
  * ?nl_access=<token>; the box shows the product name and a secure Download button.
@@ -44,22 +45,44 @@
   }
 
   function buyUrl(slug) {
-    var u = new URL('/buy/' + slug, BASE);
+    var u = new URL('/pay/' + slug, BASE);
     if (nlc) u.searchParams.set('nlc', nlc);
     return u.toString();
   }
 
+  // Slug from a link to this site's Pay URL (/pay/<slug>, or the /buy/<slug> alias), else null.
+  function paySlug(href) {
+    try {
+      var u = new URL(href, location.href);
+      if (u.origin !== BASE) return null;
+      var m = u.pathname.match(/^\/(pay|buy)\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/);
+      return m ? m[2] : null;
+    } catch (e) { return null; }
+  }
+
   function wireBuyButtons(root) {
-    var els = (root || document).querySelectorAll('[data-nexusluma-buy]');
-    for (var i = 0; i < els.length; i++) {
+    var scope = root || document;
+    // 1) Plain links pasted with the Pay URL
+    var links = scope.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      var slug = paySlug(a.getAttribute('href'));
+      if (!slug) continue;
+      var want = buyUrl(slug);
+      if (a.href !== want) a.setAttribute('href', want);
+    }
+    // 2) Any element marked data-nexusluma-buy="<slug>"
+    var els = scope.querySelectorAll('[data-nexusluma-buy]');
+    for (var j = 0; j < els.length; j++) {
       (function (el) {
-        var slug = (el.getAttribute('data-nexusluma-buy') || '').trim().toLowerCase();
-        if (!SLUG_RE.test(slug) || el.__nlWired) return;
+        var s = (el.getAttribute('data-nexusluma-buy') || '').trim().toLowerCase();
+        if (!SLUG_RE.test(s)) return;
+        var href = buyUrl(s);
+        if (el.tagName === 'A') { if (el.href !== href) el.setAttribute('href', href); return; }
+        if (el.__nlWired) return;
         el.__nlWired = true;
-        var href = buyUrl(slug);
-        if (el.tagName === 'A') { el.setAttribute('href', href); el.removeAttribute('target'); }
-        else el.addEventListener('click', function (ev) { ev.preventDefault(); location.href = href; });
-      })(els[i]);
+        el.addEventListener('click', function (ev) { ev.preventDefault(); location.href = buyUrl(s); });
+      })(els[j]);
     }
   }
 

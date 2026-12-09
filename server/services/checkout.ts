@@ -165,7 +165,8 @@ export interface BuyRequest {
 }
 
 /**
- * GET /buy/<slug>?nlc=<signed click id> — the Buy Now link for any sales page, including external domains.
+ * GET /pay/<slug>?nlc=<signed click id> — the product's permanent Pay URL (alias /buy/<slug>), for any
+ * sales page including external domains. Each call creates a fresh Stripe Checkout Session.
  * A plain top-level navigation: no cross-site cookies, CORS or credentials are needed. The server resolves
  * the product, price, commission and referral itself and redirects (303) to Stripe Checkout. Prices or
  * commission values in the URL are ignored. On any problem the buyer is sent back to a safe page.
@@ -193,4 +194,9 @@ export async function buyRedirect(deps: Deps, req: BuyRequest): Promise<string> 
     const code = err instanceof AppError ? err.code : 'unavailable';
     return `${base}/checkout/unavailable?product=${encodeURIComponent(req.slug)}&reason=${encodeURIComponent(code)}`;
   }
+}
+
+/** The permanent, reusable Pay URL for a product (shown to admins and pasted into sales-page Buy buttons). */
+export function payUrlFor(appBaseUrl: string, slug: string): string {
+  return `${appBaseUrl.replace(/\/$/, '')}/pay/${slug}`;
 }
