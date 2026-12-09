@@ -51,7 +51,7 @@ The two-product limit is enforced in the database (`select_affiliate_product`, c
 | Group | Routes (tabs) |
 |---|---|
 | Overview | `/admin` · `/admin/analytics` |
-| Products | `/admin/products` · `/admin/products/new` · `/admin/products/:id/edit` (7-step editor) |
+| Products | `/admin/products` · `/admin/products/new` (one page: details, price and commission, cover image, product file, sales page, ownership → payment link and install reminder) · `/admin/products/new/advanced` and `/admin/products/:id/edit` (full 7-step editor for affiliate swipe copy, third-party licenses, thank-you pages and Stripe price IDs) |
 | Affiliates | `/admin/affiliates` |
 | Sales & Orders | `/admin/orders` · `/admin/customers` |
 | Commissions & Payouts | `/admin/commissions` · `/admin/payouts` |

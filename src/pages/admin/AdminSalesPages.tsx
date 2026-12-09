@@ -16,7 +16,7 @@ const LABELS: Record<string, string> = {
 };
 
 /**
- * Sales Pages: one place to see which sales page, Pay URL and thank-you page each product uses, open them,
+ * Sales Pages: one place to see which sales page, payment link and thank-you page each product uses, open them,
  * test checkout, and run the server's publish checks (checkout price, tracking, delivery). Content and URLs
  * are edited in the product editor's "Sales Page & Checkout" step, so custom sales page designs are untouched.
  */
@@ -48,7 +48,7 @@ export default function AdminSalesPages() {
   return (
     <div className="space-y-6">
       <PageHeader title="Sales Pages"
-        description="Each product sells through its own sales page. Customers press Buy Now, which opens the product's Pay URL and then Stripe Checkout. Affiliate links (/go/…) land on the sales page and keep the referral through checkout." />
+        description="Each product sells through its own sales page. Customers press Buy Now, which opens the product's payment link and then Stripe Checkout. Affiliate links (/go/…) land on the sales page and keep the referral through checkout." />
       {error && <Alert kind="error">{error}</Alert>}
       {!rows ? <Skeleton className="h-48 w-full" /> : rows.length === 0 ? (
         <EmptyState icon="box" title="No products yet" action={<Link className="btn-primary" to="/admin/products/new">Add product</Link>}>
@@ -71,12 +71,12 @@ export default function AdminSalesPages() {
                 </div>
                 <dl className="grid gap-3 text-sm md:grid-cols-3">
                   <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wider text-mist">Sales page</dt><dd className="truncate font-mono text-xs text-sky" title={sales}>{sales}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wider text-mist">Pay URL (Buy Now)</dt><dd className="truncate font-mono text-xs text-sky" title={pay}>{pay}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wider text-mist">Payment link (Buy Now)</dt><dd className="truncate font-mono text-xs text-sky" title={pay}>{pay}</dd></div>
                   <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wider text-mist">Thank-you page</dt><dd className="truncate font-mono text-xs text-sky" title={p.thank_you_page_url ?? ''}>{p.thank_you_page_url || 'Hosted download page'}</dd></div>
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <a className="btn-secondary btn-sm" href={sales} target="_blank" rel="noopener noreferrer">Preview sales page <Icon name="external" className="h-4 w-4" /></a>
-                  <CopyButton text={pay} label="Copy Pay URL" copiedLabel="Copied" className="btn-secondary btn-sm" toastText="Pay URL copied" />
+                  <CopyButton text={pay} label="Copy payment link" copiedLabel="Copied" className="btn-secondary btn-sm" toastText="Payment link copied" />
                   {p.status === 'published' && <a className="btn-secondary btn-sm" href={pay} target="_blank" rel="noopener noreferrer" title="Opens Stripe Checkout for this product. Use a test card while Stripe is in test mode.">Test checkout <Icon name="external" className="h-4 w-4" /></a>}
                   <button type="button" className="btn-secondary btn-sm" disabled={c === 'loading'} onClick={() => void verify(p.id)}>{c === 'loading' ? 'Checking…' : 'Verify setup'}</button>
                   <Link className="btn-primary btn-sm" to={`/admin/products/${p.id}/edit?step=4`}>Edit sales page settings</Link>

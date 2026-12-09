@@ -41,6 +41,7 @@ const AdminPayouts = lazy(() => import('./pages/admin/AdminPayouts'));
 const AdminIntegrations = lazy(() => import('./pages/admin/AdminIntegrations'));
 const AdminHealth = lazy(() => import('./pages/admin/AdminHealth'));
 const AdminSalesPages = lazy(() => import('./pages/admin/AdminSalesPages'));
+const QuickProduct = lazy(() => import('./pages/admin/QuickProduct'));
 const CheckoutSuccess = lazy(() => import('./pages/customer/CheckoutSuccess'));
 const CheckoutCancel = lazy(() => import('./pages/customer/CheckoutCancel'));
 const OrderDownload = lazy(() => import('./pages/customer/OrderDownload'));
@@ -108,7 +109,8 @@ export default function App() {
         <Route element={<Suspense fallback={<Spinner />}><AdminLayout /></Suspense>}>
           <Route path="/admin" element={<AdminOverview />} />
           <Route path="/admin/products" element={<AdminProducts />} />
-          <Route path="/admin/products/new" element={<ProductEditor />} />
+          <Route path="/admin/products/new" element={<QuickProduct />} />
+          <Route path="/admin/products/new/advanced" element={<ProductEditor />} />
           <Route path="/admin/products/:id/edit" element={<ProductEditor />} />
           <Route path="/admin/affiliates" element={<AdminAffiliates />} />
           <Route path="/admin/commissions" element={<AdminCommissions />} />

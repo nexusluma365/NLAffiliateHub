@@ -35,6 +35,7 @@ npm run preflight   # with your production env loaded: checks variables without 
 | `npm run build` (Vite production bundle + prerendered heads) | Automated, real | **Passed** |
 | Bundle secret scan: `dist/assets` searched for service-role, Stripe, R2 and Resend key names, `sk_` / `whsec_` values, and server-only function names | Automated, real | **Passed**: none found |
 | `npm run test:ui`: 30 routes × 375/768/1024/1440 px in real Chrome with fixture data | Automated, real browser, fixture data | **Passed**: no horizontal overflow, no console errors |
+| `npm run test:product-flow`: one-page Add product in real Chrome: validation, slug already taken, both uploads with progress, publish, payment-link screen, refused publish and retry (no duplicate product, no re-upload), storage failure and retry, 390 px layout | Automated, real browser, simulated backend | **Passed** |
 | Live acceptance test (HANDOFF §8) | Live | **Not run: needs your credentials** |
 
 ## Required scenarios and where they are covered

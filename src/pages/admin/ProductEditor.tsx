@@ -208,7 +208,7 @@ export default function ProductEditor() {
   };
 
   const removeProduct = async () => {
-    if (!id || !confirm('Remove this product? It leaves the marketplace and its Pay URL stops selling. Never-sold products are deleted; products with sales history are archived so records stay intact.')) return;
+    if (!id || !confirm('Remove this product? It leaves the marketplace and its payment link stops selling. Never-sold products are deleted; products with sales history are archived so records stay intact.')) return;
     setBusy(true);
     try {
       const r = await api<{ outcome: 'deleted' | 'archived' }>('/api/admin/products/remove', { body: { productId: id } });
@@ -474,7 +474,7 @@ export default function ProductEditor() {
                 ['Commission', `${form.commission || '—'}${form.commission_type === 'percentage' ? '%' : ' $'} · est. ${est != null ? formatMoney(est) : '—'} per sale`],
                 ['Sales page', form.sales_page_url || `${window.location.origin}/offer/${form.slug || '…'}`],
                 ['Thank-you page', form.thank_you_page_url || `${window.location.origin}/checkout/success (hosted)`],
-                ['Pay URL (Buy Now button)', form.slug ? payUrl(form.slug) : '—'],
+                ['Payment link (Buy Now button)', form.slug ? payUrl(form.slug) : '—'],
                 ['Affiliate link', `${window.location.origin}/go/${form.slug || '…'}?ref=NL-AF-…`],
                 ['Product files', `${deliverables.length} uploaded`],
                 ['License', `${license.verification_status}${license.license_document_key ? ' · document on file' : ' · no document'}`],
