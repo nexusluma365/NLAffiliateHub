@@ -31,6 +31,11 @@ export class R2Storage implements ObjectStorage {
       region: 'auto',
       endpoint: cfg.endpoint ?? `https://${cfg.accountId}.r2.cloudflarestorage.com`,
       credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+      // Cloudflare's recommended setting for R2. Without it, AWS SDK >= 3.729 signs every presigned
+      // PUT with the CRC32 of an EMPTY body (x-amz-checksum-crc32=AAAAAA==), so real browser uploads
+      // can be rejected as a checksum mismatch.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
   }
 
@@ -39,7 +44,8 @@ export class R2Storage implements ObjectStorage {
   }
 
   presignPut(kind: BucketKind, key: string, contentType: string, contentLength: number, ttlSeconds = 900) {
-    // ContentType + ContentLength are signed, so the browser must upload exactly the declared file.
+    // ContentLength is signed, so the browser must upload exactly the declared number of bytes. The type is
+    // re-checked after upload (HEAD in uploads/complete), and the allowed extensions are enforced server-side.
     return getSignedUrl(
       this.s3,
       new PutObjectCommand({ Bucket: this.bucket(kind), Key: key, ContentType: contentType, ContentLength: contentLength }),
