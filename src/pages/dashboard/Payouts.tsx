@@ -6,6 +6,18 @@ import { useAuth } from '../../lib/auth';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useProgramSettings, usePayouts, useStats } from './hooks';
 
+// Countries where Stripe can pay affiliates (same-country or cross-border recipient payouts).
+// Anyone elsewhere can use PayPal / manual payout.
+const PAYOUT_COUNTRIES: [string, string][] = [
+  ['US', 'United States'], ['CA', 'Canada'], ['GB', 'United Kingdom'], ['AU', 'Australia'], ['NZ', 'New Zealand'],
+  ['IE', 'Ireland'], ['DE', 'Germany'], ['FR', 'France'], ['ES', 'Spain'], ['IT', 'Italy'], ['NL', 'Netherlands'],
+  ['BE', 'Belgium'], ['AT', 'Austria'], ['PT', 'Portugal'], ['SE', 'Sweden'], ['DK', 'Denmark'], ['NO', 'Norway'],
+  ['FI', 'Finland'], ['CH', 'Switzerland'], ['PL', 'Poland'], ['MX', 'Mexico'], ['BR', 'Brazil'], ['JP', 'Japan'],
+  ['SG', 'Singapore'], ['HK', 'Hong Kong'], ['IN', 'India'], ['PH', 'Philippines'], ['ZA', 'South Africa'],
+  ['NG', 'Nigeria'], ['KE', 'Kenya'], ['GH', 'Ghana'], ['AE', 'United Arab Emirates'], ['IL', 'Israel'],
+  ['CO', 'Colombia'], ['CL', 'Chile'], ['PE', 'Peru'], ['AR', 'Argentina'], ['JM', 'Jamaica'], ['TT', 'Trinidad and Tobago'],
+];
+
 export default function Payouts() {
   const { affiliate, profile, refresh } = useAuth();
   const settings = useProgramSettings();
@@ -13,6 +25,7 @@ export default function Payouts() {
   const { stats } = useStats(30);
   const [params, setParams] = useSearchParams();
   const [email, setEmail] = useState(affiliate?.payout_email ?? profile?.email ?? '');
+  const [country, setCountry] = useState('US');
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
   const t = stats?.totals;
@@ -43,7 +56,7 @@ export default function Payouts() {
     setBusy('connect');
     setMsg(null);
     try {
-      const r = await api<{ url: string }>('/api/affiliate/payouts/settings', { body: { method: 'stripe_connect' } });
+      const r = await api<{ url: string }>('/api/affiliate/payouts/settings', { body: affiliate?.stripe_connect_account_id ? { method: 'stripe_connect' } : { method: 'stripe_connect', country } });
       window.location.assign(r.url);
     } catch (e) {
       setMsg({ kind: 'error', text: (e as Error).message });
@@ -107,9 +120,19 @@ export default function Payouts() {
                 <button className="btn-secondary btn-sm" disabled={busy === 'dash'} onClick={() => void openDashboard()}>Open my Stripe dashboard</button>
               </div>
             ) : (
+              <>
+              {!affiliate?.stripe_connect_account_id && (
+                <div className="mt-3"><Field label="Country of your bank account" htmlFor="pc">
+                  <select id="pc" className="input" value={country} onChange={(e) => setCountry(e.target.value)}>
+                    {PAYOUT_COUNTRIES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                  </select>
+                </Field></div>
+              )}
               <button className="btn-primary mt-3" disabled={busy !== null || affiliate?.status !== 'active'} aria-busy={busy === 'connect'} onClick={() => void startConnect()}>
                 {busy === 'connect' ? 'Opening Stripe…' : affiliate?.stripe_connect_account_id ? 'Continue Stripe setup' : 'Set up Stripe payouts'}
               </button>
+              {!affiliate?.stripe_connect_account_id && <p className="mt-2 text-xs text-mist">Not listed? Use PayPal / manual payment instead.</p>}
+              </>
             )}
           </div>
           <form className="rounded-xl border border-line p-4" onSubmit={(e) => void saveManual(e)}>

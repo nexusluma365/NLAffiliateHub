@@ -183,18 +183,31 @@ export async function savePayoutSettings(deps: Deps, user: AuthUser, raw: unknow
     await deps.repo.audit(user.id, 'affiliate.payout_method', 'affiliates', affiliate.id, { method: 'manual' });
     return { method: 'manual' as const };
   }
-  return { method: 'stripe_connect' as const, url: await startConnectOnboarding(deps, user) };
+  return { method: 'stripe_connect' as const, url: await startConnectOnboarding(deps, user, parsed.data.country) };
 }
 
-/** Creates (once) the affiliate's Connect Express account and returns a one-time onboarding URL. */
-export async function startConnectOnboarding(deps: Deps, user: AuthUser): Promise<string> {
+/**
+ * Creates (once) the affiliate's connected account and returns a one-time Stripe-hosted onboarding URL.
+ * Affiliates in another country than the platform are signed to the recipient service agreement
+ * (transfers only), which Stripe requires for cross-border payouts.
+ */
+export async function startConnectOnboarding(deps: Deps, user: AuthUser, country?: string): Promise<string> {
   if (!deps.config.connectEnabled) throw new AppError(409, 'connect_disabled', 'Stripe payouts are not enabled yet. Choose PayPal / manual payout instead.');
   const { profile, affiliate } = await requireAffiliate(deps, user);
   if (affiliate.status !== 'active') throw new AppError(409, 'not_active', 'Your affiliate account must be active to set up payouts.');
   let accountId = affiliate.stripe_connect_account_id;
   if (!accountId) {
-    accountId = (await deps.stripe.createExpressAccount({ email: profile.email, country: deps.config.connectCountry, affiliateId: affiliate.id })).id;
-    await deps.repo.audit(user.id, 'affiliate.connect_account_created', 'affiliates', affiliate.id, { accountId });
+    const platformCountry = deps.config.connectCountry.toUpperCase();
+    const accountCountry = (country ?? platformCountry).toUpperCase();
+    const recipient = accountCountry !== platformCountry;
+    try {
+      accountId = (await deps.stripe.createConnectAccount({ email: profile.email, country: accountCountry, affiliateId: affiliate.id, recipient })).id;
+    } catch (err) {
+      const e = err as { type?: string; message?: string };
+      if (e.type === 'StripeInvalidRequestError') throw badRequest(`Stripe cannot set up payouts for that country: ${e.message ?? 'unsupported country'}. Choose PayPal / manual payout instead.`);
+      throw err;
+    }
+    await deps.repo.audit(user.id, 'affiliate.connect_account_created', 'affiliates', affiliate.id, { accountId, country: accountCountry, serviceAgreement: recipient ? 'recipient' : 'full' });
   }
   await deps.repo.updateAffiliate(affiliate.id, { stripe_connect_account_id: accountId, payout_method: 'stripe_connect' });
   const base = baseUrl(deps);
@@ -208,7 +221,7 @@ export async function refreshConnectStatus(deps: Deps, user: AuthUser) {
   const s = await deps.stripe.getAccountStatus(affiliate.stripe_connect_account_id);
   const ready = s.payoutsEnabled && s.transfersActive;
   if (ready !== affiliate.stripe_payouts_enabled) await deps.repo.updateAffiliate(affiliate.id, { stripe_payouts_enabled: ready });
-  return { connected: true, payoutsEnabled: ready, detailsSubmitted: s.detailsSubmitted };
+  return { connected: true, payoutsEnabled: ready, detailsSubmitted: s.detailsSubmitted, currentlyDue: s.currentlyDue ?? 0, disabledReason: s.disabledReason ?? null };
 }
 
 export async function connectDashboardLink(deps: Deps, user: AuthUser) {

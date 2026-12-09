@@ -59,7 +59,9 @@ export class FakeStripe implements StripeGateway {
   async getBalance() {
     return { available: [{ amount: this.availableCents, currency: 'usd' }], pending: [{ amount: 5_000, currency: 'usd' }] };
   }
-  async createExpressAccount(input: { email: string; country: string; affiliateId: string }) {
+  accountCreates: { email: string; country: string; affiliateId: string; recipient: boolean }[] = [];
+  async createConnectAccount(input: { email: string; country: string; affiliateId: string; recipient: boolean }) {
+    this.accountCreates.push(input);
     const id = `acct_${input.affiliateId.slice(0, 8)}`;
     if (!this.accounts.has(id)) this.accounts.set(id, { id, payoutsEnabled: false, detailsSubmitted: false, transfersActive: false });
     return { id };

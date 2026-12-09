@@ -97,17 +97,78 @@ You do not need to create anything in Stripe. Checkout charges the price set in 
 
 Optionally, you can create a Stripe Product with a one-time Price and paste its `price_…` ID into the product's **Sales Page & Checkout** step. The amount must match the listing exactly; publishing and checkout both verify this. Promotion codes are disabled, so affiliates cannot discount their own sales.
 
-### 4.4 Affiliate payouts (optional but recommended): Stripe Connect
-1. Stripe → **Connect** → Get started. Choose **Platform or marketplace** and **Express** accounts. Complete the platform profile, including your branding and support email.
-2. Set `STRIPE_CONNECT_ENABLED=true` (and `STRIPE_CONNECT_COUNTRY`, default `US`), then redeploy.
-3. Affiliates open **Dashboard → Payouts → Set up Stripe payouts**. Stripe collects their identity and bank details; you never see them.
-4. To pay affiliates, go to **Admin → Payouts → Run payouts**, or leave **Automatic Stripe payouts** on (Admin → Settings) and the hourly job pays approved balances.
-5. **Bank-deposit tracking (recommended):** Developers → Webhooks → **Add endpoint** → choose **Events on Connected accounts**.
-   - URL: `https://<site>/api/webhooks/stripe-connect`
-   - Events: `account.updated`, `payout.paid`, `payout.failed`
-   - Copy the signing secret into `STRIPE_CONNECT_WEBHOOK_SECRET`. Transfers come from your Stripe **available** balance, so keep enough funds available. Card payments become available after Stripe's payout delay.
+### 4.4 Affiliate payouts: Stripe Connect
 
-Without Connect, affiliates enter a PayPal (or other) payout email. You pay them yourself, then click **Mark paid** and enter the reference. Stripe Connect has per-account and per-payout fees; see Stripe's pricing page.
+**Payment model.** Nexus Luma is the only seller and the merchant of record.
+
+- Customers pay Nexus Luma through Stripe Checkout. The Checkout Session has no `transfer_data`, `on_behalf_of` or application fee.
+- Affiliates are commission recipients only. They never take card payments and cannot create products: product writes are admin-only, enforced in the database by RLS.
+- Commissions are paid later with **separate transfers** (`POST /v1/transfers`) from the Nexus Luma balance to each affiliate's connected account.
+
+**Why Accounts v1, not v2.** Stripe's Accounts v2 API (`/v2/core/accounts`) is not in the installed SDK (`stripe` 17.x), and Stripe's examples for it use a `…preview` API version. Stripe also says to use Accounts v1 to sign connected accounts to the **recipient service agreement**, which cross-border affiliates need.
+
+The code therefore uses Accounts v1 end to end and does not mix v1 and v2 account APIs:
+
+- **Accounts:** `accounts.create` with `controller` properties. These are the v1 equivalent of v2's `dashboard: "express"` and `responsibilities`:
+  - `stripe_dashboard.type=express`
+  - `fees.payer=application`
+  - `losses.payments=application`
+  - `requirement_collection=stripe`
+  - `capabilities.transfers` only
+- **Onboarding:** `accountLinks.create` (`account_onboarding`), which is Stripe-hosted.
+- **Express dashboard:** `accounts.createLoginLink`.
+
+Affiliates whose bank account is in another country than `STRIPE_CONNECT_COUNTRY` are created with `tos_acceptance.service_agreement=recipient`. That agreement allows transfers only, which is all an affiliate needs.
+
+**Dashboard setup (do this once in test mode, then again in live mode):**
+1. Go to **Connect → Get started**.
+   - Choose **Platform** (you pay out to others) and **Express** accounts. Do not choose "Marketplace sellers take payments".
+   - When asked who pays Stripe fees and who is liable for losses, choose **the platform**.
+2. Open **Connect → Settings**, then go through these sections:
+   - **Branding:** platform name *Nexus Luma*, icon, brand colour, and support email `support@nexusluma.com`. These appear on the hosted onboarding.
+   - **Onboarding options → Countries:** enable the countries in the affiliate country picker (see `src/pages/dashboard/Payouts.tsx`), or at least the ones you expect.
+   - **Cross-border payouts:** enable them if affiliates outside the US will use Stripe. US platforms only; this uses the recipient agreement.
+   - **Express dashboard:** leave it on, so affiliates can manage their bank details.
+   - **Payout schedule** for connected accounts: daily automatic is fine.
+3. Create the webhook endpoint for connected accounts. This was **already created in test mode** (`we_1Ukmg9…`) and its secret is already in Netlify.
+   - In **Developers → Webhooks → Add endpoint**, choose **Events on Connected accounts**.
+   - URL: `https://<site>/api/webhooks/stripe-connect`
+   - Events: `account.updated`, `account.application.deauthorized`, `payout.paid`, `payout.failed`
+   - Put its signing secret in `STRIPE_CONNECT_WEBHOOK_SECRET`.
+4. Set `STRIPE_CONNECT_ENABLED=true` in Netlify and redeploy.
+5. Check it works. Create a test affiliate, then open **Dashboard → Payouts → Set up Stripe payouts**. Complete the hosted onboarding with Stripe's test data:
+   - SSN `000-00-0000`
+   - phone code `000-000`
+   - routing number `110000000`, account number `000123456789`
+
+   The affiliate then shows **Connected and enabled**.
+
+**How a commission flows:**
+1. A sale is paid.
+2. The `checkout.session.completed` webhook (signature-verified and processed once per event id) creates the order. In the same step, it grants download access, emails the buyer a download link, and records the commission as **pending**.
+3. After the hold period (Admin → Settings, default 30 days), the commission becomes **approved**. The ledger job runs hourly.
+4. The automatic payout job sends one transfer per affiliate once the approved balance reaches the minimum. Before sending, it checks that:
+   - the affiliate's `transfers` capability is active;
+   - Nexus Luma's **available** balance covers the amount.
+
+   Each transfer uses the idempotency key `payout:<id>`, so a retry can never pay twice.
+5. The Connect webhook marks the payout "deposited to bank" when Stripe pays the affiliate out.
+
+**Refunds, failures and duplicates:**
+
+| Situation | What happens |
+|---|---|
+| Refund (`charge.refunded`) | The commission is reduced proportionally, or reversed. A full refund revokes download access. If the commission was already transferred, the ledger goes negative and the amount is deducted from the affiliate's next payout. |
+| Dispute | The commission is held while the dispute is open. A won dispute releases it; a lost one reverses it. |
+| Async or failed payment (`checkout.session.async_payment_failed`, `payment_intent.payment_failed`, `checkout.session.expired`) | No order, access or commission is ever created. |
+| Failed transfer (Stripe rejects it) | The payout is marked failed, its commissions return to the payable balance, and an admin alert is raised. |
+| `transfer.reversed` (you reversed a transfer in the Dashboard) | A critical admin alert is raised. The ledger keeps the payout as paid, so nothing is re-sent automatically. Settle it manually. |
+| Account disconnected (`account.application.deauthorized`) | Transfers stop. The commission stays payable, and the affiliate is told to reconnect. |
+| Duplicate or replayed webhook | Ignored. Both endpoints record each event id once in `webhook_events`. |
+
+Transfers come from your Stripe **available** balance. Card payments become available after Stripe's payout delay, so a payout can wait a day or two after a commission is approved.
+
+Without Connect, affiliates enter a PayPal (or other) payout email. You pay them yourself, then click **Mark paid** in Admin → Payouts and enter the reference. Stripe Connect charges per active account and per payout; see Stripe's pricing page.
 
 ### 4.5 Sales tax (optional)
 To collect US sales tax or VAT:

@@ -4,6 +4,8 @@
 //   payout.paid      → the affiliate's Stripe balance was deposited to their bank: mark our transferred
 //                      payouts up to that point as "bank payout completed"
 //   payout.failed    → alert (the affiliate must fix their bank details in their Stripe dashboard)
+//   account.application.deauthorized → the account was disconnected from Nexus Luma: stop transfers
+//                      (commissions stay payable; the affiliate can reconnect or switch to manual payout)
 import type Stripe from 'stripe';
 import type { Deps } from '../deps';
 import { notifyAffiliate, raiseAlert } from './notify';
@@ -20,6 +22,22 @@ export async function processConnectEvent(deps: Deps, event: Stripe.Event): Prom
           const a = event.data.object as Stripe.Account;
           const ready = Boolean(a.payouts_enabled) && a.capabilities?.transfers === 'active';
           if (ready !== affiliate.stripe_payouts_enabled) await deps.repo.updateAffiliate(affiliate.id, { stripe_payouts_enabled: ready });
+          break;
+        }
+        case 'account.application.deauthorized': {
+          await deps.repo.updateAffiliate(affiliate.id, { stripe_payouts_enabled: false, stripe_connect_account_id: null });
+          await deps.repo.audit(null, 'affiliate.connect_deauthorized', 'affiliates', affiliate.id, { accountId: event.account });
+          await raiseAlert(deps, {
+            dedupe_key: `connect:deauthorized:${affiliate.id}`, severity: 'warning', category: 'payouts',
+            title: 'An affiliate disconnected their Stripe account',
+            message: `${affiliate.public_id}'s Stripe account was disconnected. Their earned commissions stay in the ledger and are not transferred until they reconnect.`,
+            recommended_action: 'Ask the affiliate to set up Stripe payouts again, or to switch to PayPal / manual payout.',
+          });
+          await notifyAffiliate(deps, affiliate.id, {
+            kind: 'payout_failed', title: 'Stripe payouts disconnected',
+            body: 'Your Stripe account is no longer connected. Your earnings are safe; set up payouts again from Dashboard → Payouts.',
+            dedupeKey: `deauthorized:${event.id}`,
+          }).catch(() => {});
           break;
         }
         case 'payout.paid': {

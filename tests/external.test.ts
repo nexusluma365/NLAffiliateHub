@@ -258,6 +258,34 @@ describe('automatic Stripe Connect payouts', () => {
     expect(ctx.repo.affiliates.get(ctx.affiliate.id)!.stripe_payouts_enabled).toBe(false);
   });
 
+  it('onboards affiliates to a transfers-only account; other countries get the recipient agreement', async () => {
+    const home = await externalProduct();
+    await savePayoutSettings(home.deps, home.user, { method: 'stripe_connect' });
+    expect(home.stripe.accountCreates[0]).toMatchObject({ country: 'US', recipient: false });
+    const abroad = await externalProduct();
+    const r = await savePayoutSettings(abroad.deps, abroad.user, { method: 'stripe_connect', country: 'ca' });
+    expect(abroad.stripe.accountCreates[0]).toMatchObject({ country: 'CA', recipient: true });
+    expect(r).toMatchObject({ method: 'stripe_connect' });
+    // Continuing setup reuses the existing account instead of creating another one.
+    await savePayoutSettings(abroad.deps, abroad.user, { method: 'stripe_connect', country: 'GB' });
+    expect(abroad.stripe.accountCreates).toHaveLength(1);
+    await expect(savePayoutSettings(abroad.deps, abroad.user, { method: 'stripe_connect', country: 'Canada' })).rejects.toThrow();
+  });
+
+  it('a disconnected Stripe account stops transfers but keeps the commission payable', async () => {
+    const ctx = await payable();
+    const later = Math.floor((Date.now() + 31 * DAY) / 1000);
+    const ev = { id: 'evt_deauth', type: 'account.application.deauthorized', account: ctx.acct, created: later, data: { object: { id: 'ca_x' } } } as unknown as Stripe.Event;
+    expect(await processConnectEvent(ctx.deps, ev)).toBe('processed');
+    expect(await processConnectEvent(ctx.deps, ev)).toBe('duplicate');
+    const aff = ctx.repo.affiliates.get(ctx.affiliate.id)!;
+    expect(aff).toMatchObject({ stripe_payouts_enabled: false, stripe_connect_account_id: null });
+    ctx.repo.clock = () => new Date(Date.now() + 31 * DAY);
+    await runLedgerJobs(ctx.deps);
+    expect(ctx.stripe.transfers).toHaveLength(0);
+    expect([...ctx.repo.commissions.values()][0].status).toBe('approved');
+  });
+
   it('a regular POST checkout from the hosted page still works with the signed click id', async () => {
     const ctx = await externalProduct();
     const nlc = (await landOnSalesPage(ctx)).searchParams.get('nlc')!;

@@ -134,7 +134,11 @@ export const removeProductSchema = z.object({ productId: z.string().uuid() });
 
 export const payoutSettingsSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('manual'), payoutEmail: z.string().trim().toLowerCase().email('Enter a valid payout email').max(200) }),
-  z.object({ method: z.literal('stripe_connect') }),
+  z.object({
+    method: z.literal('stripe_connect'),
+    // ISO 3166-1 alpha-2 country of the affiliate's bank account. Defaults to the platform's country.
+    country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Choose your country').optional(),
+  }),
 ]);
 
 export const ASSET_TYPES = ['deliverable', 'product_image', 'promo_image', 'marketing_resource', 'license_document'] as const;

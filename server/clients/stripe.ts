@@ -13,6 +13,10 @@ export interface ConnectAccountStatus {
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
   transfersActive: boolean;
+  /** Stripe's reason the account cannot receive transfers yet (e.g. requirements.past_due). */
+  disabledReason?: string | null;
+  /** Number of requirements the affiliate still has to complete in Stripe-hosted onboarding. */
+  currentlyDue?: number;
 }
 
 /** Narrow surface of Stripe used by the services (makes them testable with fakes). */
@@ -31,7 +35,12 @@ export interface StripeGateway {
   retrieveCheckoutSession(sessionId: string): Promise<Stripe.Checkout.Session>;
   getBalance(): Promise<{ available: { amount: number; currency: string }[]; pending: { amount: number; currency: string }[] }>;
   // Stripe Connect (affiliate payouts)
-  createExpressAccount(input: { email: string; country: string; affiliateId: string }): Promise<{ id: string }>;
+  /**
+   * Creates the affiliate's connected account (Accounts v1, Express dashboard, transfers only).
+   * `recipient` signs the account to Stripe's recipient service agreement, required when the
+   * affiliate's country differs from the platform's (cross-border payouts).
+   */
+  createConnectAccount(input: { email: string; country: string; affiliateId: string; recipient: boolean }): Promise<{ id: string }>;
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
   createDashboardLink(accountId: string): Promise<string>;
   getAccountStatus(accountId: string): Promise<ConnectAccountStatus>;
@@ -83,17 +92,26 @@ export function createStripeGateway(secretKey: string, webhookSecret: string, co
         pending: b.pending.map((x) => ({ amount: x.amount, currency: x.currency })),
       };
     },
-    async createExpressAccount({ email, country, affiliateId }) {
+    async createConnectAccount({ email, country, affiliateId, recipient }) {
+      // Accounts v1 with controller properties (Stripe's current recommendation, equivalent to an
+      // Express account). Nexus Luma is the merchant of record: affiliates never take card payments,
+      // they only receive transfers, so only the `transfers` capability is requested.
       const a = await stripe.accounts.create(
         {
-          type: 'express',
           country,
           email,
+          controller: {
+            stripe_dashboard: { type: 'express' },
+            fees: { payer: 'application' },
+            losses: { payments: 'application' },
+            requirement_collection: 'stripe',
+          },
           capabilities: { transfers: { requested: true } },
+          ...(recipient ? { tos_acceptance: { service_agreement: 'recipient' } } : {}),
           business_type: 'individual',
-          metadata: { affiliate_id: affiliateId },
+          metadata: { affiliate_id: affiliateId, role: 'affiliate_commission_recipient' },
         },
-        { idempotencyKey: `connect-account:${affiliateId}` },
+        { idempotencyKey: `connect-account:${affiliateId}:${country}` },
       );
       return { id: a.id };
     },
@@ -112,6 +130,8 @@ export function createStripeGateway(secretKey: string, webhookSecret: string, co
         payoutsEnabled: Boolean(a.payouts_enabled),
         detailsSubmitted: Boolean(a.details_submitted),
         transfersActive: a.capabilities?.transfers === 'active',
+        disabledReason: a.requirements?.disabled_reason ?? null,
+        currentlyDue: a.requirements?.currently_due?.length ?? 0,
       };
     },
     async createTransfer({ amountCents, currency, destination, payoutId, affiliateId }, idempotencyKey) {
