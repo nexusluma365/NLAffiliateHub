@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { BRAND } from '../../lib/brand';
 import { useParallax } from '../../lib/parallax';
 import { Link } from 'react-router-dom';
-import { HeroOrbit } from '../../components/home/HeroOrbit';
 import { InfraDiagram } from '../../components/home/InfraDiagram';
 import { Icon, type IconName } from '../../components/icons';
 import { ProductCard, useCategories } from '../../components/MarketplaceBrowser';
@@ -260,9 +259,6 @@ function DashboardPreview() {
 function Hero({ isAffiliate }: { isAffiliate: boolean }) {
   const [imgOk, setImgOk] = useState(true);
   const bg = useParallax<HTMLDivElement>(0.35);
-  const word = useParallax<HTMLDivElement>(0.18);
-  const cards = useParallax<HTMLDivElement>(-0.06);
-  const heroBg = imgOk ? `url("${BRAND.heroImageUrl}")` : 'none';
   return (
     <section className="relative -mt-16 overflow-hidden md:-mt-[76px]" aria-labelledby="hero-title">
       <div className="absolute inset-0 -z-10 bg-night" aria-hidden>
@@ -275,34 +271,18 @@ function Hero({ isAffiliate }: { isAffiliate: boolean }) {
         <div className="absolute inset-x-0 bottom-0 h-[45%] bg-gradient-to-b from-transparent via-night/80 to-night" />
       </div>
 
-      <div className="container-site relative pt-24 text-center sm:pt-28 md:pt-32">
-        <div ref={word} className="parallax pointer-events-none select-none" aria-hidden>
-          <span className="block bg-cover bg-center bg-clip-text font-display text-[23vw] font-black leading-[0.82] tracking-[-0.06em] text-transparent sm:text-[16vw] xl:text-[12.5rem]"
-            style={{ backgroundImage: `${heroBg === 'none' ? '' : `${heroBg}, `}linear-gradient(180deg, #ffffff 0%, #A9D6EA 45%, #2F66EA 100%)`, WebkitTextStroke: '1px rgba(169,214,234,.18)' }}>
-            Partner
-          </span>
-        </div>
-        <p className="eyebrow relative mt-6 sm:mt-8">Done-for-you digital products · Affiliate marketplace</p>
-        <h1 id="hero-title" className="display relative mx-auto mt-5 max-w-6xl text-[2.4rem] sm:text-[3.4rem] lg:text-[4.2rem] xl:text-[4.75rem]">
-          <span className="block">We Handle the Product.</span>
-          <span className="gradient-text block pb-1">You Earn the Commission.</span>
+      <div className="container-site relative flex min-h-[85vh] flex-col items-center justify-center pb-20 pt-32 text-center md:pt-36">
+        <h1 id="hero-title" className="display relative mx-auto max-w-4xl text-[2.6rem] sm:text-[3.6rem] lg:text-[4.5rem]">
+          Join Our <span className="gradient-text">Affiliates</span>
         </h1>
-        <p className="relative mx-auto mt-6 max-w-2xl text-base leading-relaxed text-white/75 sm:text-lg md:text-xl">
-          We build and curate digital products, create the sales experience, and handle customer fulfillment. You choose the offers that fit your audience, share your unique referral links, and earn commissions on qualifying sales.
+        <p className="relative mx-auto mt-5 max-w-2xl text-base leading-relaxed text-white/80 sm:text-lg md:text-xl">
+          Pick a product, share your link, and earn a commission on every sale.
         </p>
         <div className="relative mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Link to="/marketplace" className="btn-primary w-full px-8 py-3.5 text-base sm:w-auto">Explore Affiliate Offers</Link>
           {isAffiliate
             ? <Link to="/dashboard" className="btn-secondary w-full px-8 py-3.5 text-base sm:w-auto">Go to My Dashboard</Link>
             : <Link to="/affiliate/signup" className="btn-secondary w-full px-8 py-3.5 text-base sm:w-auto">Become an Affiliate</Link>}
-        </div>
-        <ul className="relative mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm font-semibold text-white/80" aria-label="One affiliate account. Multiple digital products. One place to grow.">
-          {['One affiliate account', 'Multiple digital products', 'One place to grow'].map((t) => (
-            <li key={t} className="flex items-center gap-2"><Icon name="check" className="h-4 w-4 text-white" />{t}</li>
-          ))}
-        </ul>
-        <div ref={cards} className="parallax relative mt-16 pb-16 sm:mt-20 md:pb-24">
-          <HeroOrbit />
         </div>
       </div>
     </section>
