@@ -61,7 +61,7 @@ export function NotificationBell() {
               ))}
             </ul>
           )}
-          <Link to="/dashboard/commissions" onClick={() => setOpen(false)} className="block border-t border-line px-4 py-3 text-center text-sm font-semibold hover:bg-white/5">View commissions</Link>
+          <Link to="/dashboard/earnings" onClick={() => setOpen(false)} className="block border-t border-line px-4 py-3 text-center text-sm font-semibold hover:bg-white/5">View sales &amp; earnings</Link>
         </div>
       )}
     </div>

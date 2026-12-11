@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { Icon } from '../../components/icons';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSeo } from '../../lib/seo';
 import { Alert, Spinner } from '../../components/ui';
 import { api, ApiError } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/format';
 
-interface Info { productName: string; files: { id: string; fileName: string; size: number }[]; downloadsUsed: number; maxDownloads: number | null; expiresAt: string | null }
+interface Info { productName: string; productImageUrl?: string | null; files: { id: string; fileName: string; size: number }[]; downloadsUsed: number; maxDownloads: number | null; expiresAt: string | null }
 type Credentials = { token?: string; sessionId?: string; accessToken?: string };
 
 const SUPPORT = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined;
@@ -48,7 +49,12 @@ export function DownloadPanel({ orderId, credentials }: { orderId?: string; cred
   if (!info) return <Spinner label="Loading your files…" />;
   return (
     <div className="space-y-3">
-      <p className="text-white/85">{info.productName}</p>
+      <div className="card flex items-center gap-4 p-4">
+        {info.productImageUrl
+          ? <img src={info.productImageUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover sm:h-24 sm:w-24" />
+          : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-glow sm:h-24 sm:w-24" aria-hidden><Icon name="box" className="h-8 w-8" /></div>}
+        <h2 className="font-display text-xl font-semibold leading-snug text-white">{info.productName}</h2>
+      </div>
       {info.files.length === 0 ? (
         <Alert kind="warning">Your files are being prepared. Please try again shortly or contact support.</Alert>
       ) : (

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/icons';
-import { ProductCover } from '../../components/MarketplaceBrowser';
+import { MarketplaceBrowser, ProductCover } from '../../components/MarketplaceBrowser';
+import { MarketingAssets, PromotionGuidelines } from './PromotionResources';
 import { Alert, CardSkeleton, CopyButton, EmptyState, PageHeader, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { estimateCommissionCents, formatCommission, formatDate, formatMoney } from '../../lib/format';
@@ -32,8 +33,8 @@ export default function MyProducts() {
 
   return (
     <div>
-      <PageHeader eyebrow="Promotion" title="My Products" description={`You can promote up to ${max} products at a time. Each one has its own tracking link.`}>
-        {active && active.length < max && <Link className="btn-primary btn-sm" to="/dashboard/marketplace"><Icon name="plus" className="h-4 w-4" />Add a product</Link>}
+      <PageHeader eyebrow="Promotion" title="My Products" description={`You can promote up to ${max} products at a time. Each one has its own tracking link that credits your sales to you.`}>
+        {active && active.length < max && <a className="btn-primary btn-sm" href="#choose"><Icon name="plus" className="h-4 w-4" />Add a product</a>}
       </PageHeader>
       {error && <div className="mb-6"><Alert kind="error">{error}</Alert></div>}
       {affiliate && affiliate.status !== 'active' && <div className="mb-6"><Alert kind="info">Your affiliate account must be active before you can promote products.</Alert></div>}
@@ -42,7 +43,7 @@ export default function MyProducts() {
       {!active ? (
         <div className="grid gap-5 md:grid-cols-2">{Array.from({ length: 2 }).map((_, i) => <CardSkeleton key={i} />)}</div>
       ) : active.length === 0 ? (
-        <EmptyState icon="link" title="No products selected yet" action={<Link className="btn-primary" to="/dashboard/marketplace">Browse the marketplace</Link>}>
+        <EmptyState icon="link" title="No products selected yet" action={<a className="btn-primary" href="#choose">Choose a product</a>}>
           Choose a product and we'll create your unique tracking link instantly.
         </EmptyState>
       ) : (
@@ -59,7 +60,7 @@ export default function MyProducts() {
                 </div>
                 {p && (
                   <p className="mt-1 text-sm text-mist">
-                    {formatCommission(p.commission_type, p.commission_value, p.currency)} · est. <span className="text-white">{formatMoney(estimateCommissionCents(p.price_cents, p.commission_type, p.commission_value), p.currency)}</span> per sale on {formatMoney(p.price_cents, p.currency)}
+                    Price <span className="text-white">{formatMoney(p.price_cents, p.currency)}</span> · {formatCommission(p.commission_type, p.commission_value, p.currency)} commission · est. <span className="text-white">{formatMoney(estimateCommissionCents(p.price_cents, p.commission_type, p.commission_value), p.currency)}</span> per sale
                   </p>
                 )}
                 {p?.status !== 'published' && <div className="mt-3"><Alert kind="warning">This product is no longer published. Replace it to keep earning.</Alert></div>}
@@ -74,8 +75,9 @@ export default function MyProducts() {
                 </dl>
                 <div className="mt-4 grid gap-2">
                   {r.referral_url && <CopyButton text={r.referral_url} label="Copy My Link" copiedLabel="Link copied" className="btn-primary" toastText="Your tracking link is on the clipboard" />}
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Link className="btn-secondary btn-sm" to={`/dashboard/product/${r.product_id}#resources`}>Promotion resources</Link>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {p && <a className="btn-secondary btn-sm" href={p.sales_page_url ?? `/offer/${p.slug}`} target="_blank" rel="noopener noreferrer">View Sales Page<span className="sr-only"> (opens in a new tab; visits from here are not tracked)</span></a>}
+                    <Link className="btn-secondary btn-sm" to={`/dashboard/product/${r.product_id}`}>Details &amp; resources</Link>
                     <button className="btn-ghost btn-sm" disabled={busy === r.product_id} onClick={() => void remove(r.product_id, p?.name ?? 'this product')}>{busy === r.product_id ? 'Removing…' : 'Stop promoting'}</button>
                   </div>
                 </div>
@@ -84,6 +86,12 @@ export default function MyProducts() {
           })}
         </ul>
       )}
+
+      <section id="choose" aria-labelledby="choose-title" className="mt-12 scroll-mt-24">
+        <h2 id="choose-title" className="h2">Choose products to promote</h2>
+        <p className="mb-5 mt-1 text-sm text-mist">{active && active.length >= max ? `All ${max} slots are in use. Open a product and choose Replace to swap one of your current products. Your past sales and commissions are kept.` : 'Open a product to see its commission, sales page and resources, then start promoting it.'}</p>
+        <MarketplaceBrowser />
+      </section>
 
       {history.length > 0 && (
         <section aria-labelledby="history-title" className="mt-10">
@@ -100,6 +108,10 @@ export default function MyProducts() {
           </ul>
         </section>
       )}
+      <div className="mt-12 space-y-6">
+        <MarketingAssets />
+        <PromotionGuidelines />
+      </div>
       <p className="mt-6 text-xs text-mist">Always share your copied tracking link. Opening the sales page directly does not count as a referral.</p>
     </div>
   );

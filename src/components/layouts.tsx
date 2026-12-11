@@ -92,11 +92,9 @@ const PUBLIC_LINKS: { to: string; label: string }[] = [
 ];
 const AFFILIATE_LINKS: { to: string; label: string }[] = [
   { to: '/dashboard', label: 'Dashboard' },
-  { to: '/marketplace', label: 'Marketplace' },
   { to: '/dashboard/my-products', label: 'My Products' },
-  { to: '/dashboard/analytics', label: 'Analytics' },
-  { to: '/dashboard/commissions', label: 'Commissions' },
-  { to: '/dashboard/profile', label: 'Profile' },
+  { to: '/dashboard/earnings', label: 'Sales & Earnings' },
+  { to: '/dashboard/settings', label: 'Account Settings' },
 ];
 
 function isActive(to: string, pathname: string, hash: string) {
@@ -235,7 +233,13 @@ function Blocked({ text }: { text: string }) {
 }
 
 /* ------------------------------------------------------- App shell (shared) */
-interface NavItem { to: string; label: string; icon: IconName; end?: boolean }
+interface NavItem { to: string; label: string; icon: IconName; end?: boolean; /** extra path prefixes that belong to this item */ match?: string[] }
+
+function navActive(n: NavItem, pathname: string) {
+  const hit = (p: string) => pathname === p || pathname.startsWith(`${p}/`);
+  if (n.match?.some(hit)) return true;
+  return n.end ? pathname === n.to : hit(n.to);
+}
 
 function AppShell({ nav, title, badge, children, footer, headerExtra }: { nav: NavItem[]; title: string; badge?: string; children: ReactNode; footer?: ReactNode; headerExtra?: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -243,12 +247,12 @@ function AppShell({ nav, title, badge, children, footer, headerExtra }: { nav: N
   const { profile, signOut } = useAuth();
   useEffect(() => setOpen(false), [pathname]);
   useSeo({ title, noindex: true });
-  const sideLink = ({ isActive }: { isActive: boolean }) =>
+  const sideLink = (isActive: boolean) =>
     `group flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm transition ${isActive ? 'bg-gradient-to-r from-accent/25 to-transparent font-semibold text-white shadow-[inset_2px_0_0_#69B7FF]' : 'text-mist hover:bg-white/5 hover:text-white'}`;
   const links = (
     <>
       {nav.map((n) => (
-        <NavLink key={n.to} to={n.to} end={n.end} className={sideLink}>
+        <NavLink key={n.to} to={n.to} end={n.end} className={() => sideLink(navActive(n, pathname))} aria-current={navActive(n, pathname) ? 'page' : undefined}>
           <Icon name={n.icon} className="h-[18px] w-[18px]" />
           {n.label}
         </NavLink>
@@ -277,7 +281,7 @@ function AppShell({ nav, title, badge, children, footer, headerExtra }: { nav: N
         </header>
         <Drawer open={open} onClose={() => setOpen(false)} label="Navigation">
           {nav.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={drawerLink}><Icon name={n.icon} className="h-5 w-5" />{n.label}</NavLink>
+            <NavLink key={n.to} to={n.to} end={n.end} className={() => drawerLink({ isActive: navActive(n, pathname) })} aria-current={navActive(n, pathname) ? 'page' : undefined}><Icon name={n.icon} className="h-5 w-5" />{n.label}</NavLink>
           ))}
           <div className="mt-auto pt-6"><button className="btn-secondary w-full" onClick={() => void signOut()}>Sign out</button></div>
         </Drawer>
@@ -318,15 +322,12 @@ function useOnboarding() {
   return { status, error, retry: run };
 }
 
+// Affiliates get exactly four tabs. Product details (/dashboard/product/:id) belong to My Products.
 const AFFILIATE_NAV: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: 'home', end: true },
-  { to: '/dashboard/marketplace', label: 'Marketplace', icon: 'grid' },
-  { to: '/dashboard/my-products', label: 'My Products', icon: 'link' },
-  { to: '/dashboard/analytics', label: 'Analytics', icon: 'chart' },
-  { to: '/dashboard/commissions', label: 'Commissions', icon: 'wallet' },
-  { to: '/dashboard/payouts', label: 'Payouts', icon: 'receipt' },
-  { to: '/dashboard/resources', label: 'Resources', icon: 'book' },
-  { to: '/dashboard/profile', label: 'Profile', icon: 'user' },
+  { to: '/dashboard/my-products', label: 'My Products', icon: 'link', match: ['/dashboard/product'] },
+  { to: '/dashboard/earnings', label: 'Sales & Earnings', icon: 'wallet' },
+  { to: '/dashboard/settings', label: 'Account Settings', icon: 'user' },
 ];
 
 export function DashboardLayout() {
@@ -352,25 +353,45 @@ export function DashboardLayout() {
 }
 
 /* -------------------------------------------------------------- Admin */
-const ADMIN_NAV: NavItem[] = [
-  { to: '/admin', label: 'Overview', icon: 'home', end: true },
-  { to: '/admin/products', label: 'Products', icon: 'box', end: true },
-  { to: '/admin/products/new', label: 'Add Product', icon: 'plus' },
+// Admin sidebar: seven groups. Pages inside a group are reached through the tab bar at the top.
+interface AdminGroup extends NavItem { tabs?: { to: string; label: string }[] }
+const ADMIN_GROUPS: AdminGroup[] = [
+  { to: '/admin', label: 'Overview', icon: 'home', end: true, match: ['/admin/analytics'],
+    tabs: [{ to: '/admin', label: 'Overview' }, { to: '/admin/analytics', label: 'Analytics' }] },
+  { to: '/admin/products', label: 'Products', icon: 'box' },
   { to: '/admin/affiliates', label: 'Affiliates', icon: 'users' },
-  { to: '/admin/orders', label: 'Orders', icon: 'cart' },
-  { to: '/admin/customers', label: 'Customers', icon: 'user' },
-  { to: '/admin/commissions', label: 'Commissions', icon: 'wallet' },
-  { to: '/admin/payouts', label: 'Payouts', icon: 'receipt' },
-  { to: '/admin/analytics', label: 'Analytics', icon: 'chart' },
-  { to: '/admin/integrations', label: 'Integrations', icon: 'plug' },
-  { to: '/admin/health', label: 'System Health', icon: 'pulse' },
-  { to: '/admin/settings', label: 'Settings', icon: 'settings' },
-  { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'logs' },
+  { to: '/admin/orders', label: 'Sales & Orders', icon: 'cart', match: ['/admin/customers'],
+    tabs: [{ to: '/admin/orders', label: 'Orders' }, { to: '/admin/customers', label: 'Customers' }] },
+  { to: '/admin/commissions', label: 'Commissions & Payouts', icon: 'wallet', match: ['/admin/payouts'],
+    tabs: [{ to: '/admin/commissions', label: 'Commissions' }, { to: '/admin/payouts', label: 'Payouts' }] },
+  { to: '/admin/sales-pages', label: 'Sales Pages', icon: 'grid' },
+  { to: '/admin/settings', label: 'Settings', icon: 'settings', match: ['/admin/integrations', '/admin/health', '/admin/audit-logs'],
+    tabs: [{ to: '/admin/settings', label: 'Program' }, { to: '/admin/integrations', label: 'Integrations' }, { to: '/admin/health', label: 'System Health' }, { to: '/admin/audit-logs', label: 'Audit Logs' }] },
 ];
+
+function SectionTabs() {
+  const { pathname } = useLocation();
+  const group = ADMIN_GROUPS.find((g) => g.tabs && navActive(g, pathname));
+  if (!group?.tabs) return null;
+  return (
+    <nav aria-label={`${group.label} sections`} className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+      {group.tabs.map((t) => {
+        const active = pathname === t.to;
+        return (
+          <Link key={t.to} to={t.to} aria-current={active ? 'page' : undefined}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm transition ${active ? 'border-glow font-semibold text-white' : 'border-transparent text-mist hover:text-white'}`}>
+            {t.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 export function AdminLayout() {
   return (
-    <AppShell nav={ADMIN_NAV} title="Admin" badge="Admin">
+    <AppShell nav={ADMIN_GROUPS} title="Admin" badge="Admin">
+      <SectionTabs />
       <Outlet />
     </AppShell>
   );

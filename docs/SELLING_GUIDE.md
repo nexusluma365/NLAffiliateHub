@@ -4,9 +4,23 @@ This guide is for the Nexus Luma administrator. Technical details are in [AFFILI
 
 ---
 
-## 1. Add a new product (no code)
+## 1. Add a new product (one page)
 
-**Before you start:** if the product's sales page or thank-you page is on another website, approve that domain first in **Admin → Settings → Approved domains**, for example `smartcreditmethod.com`. Approve `www.smartcreditmethod.com` as well if the site uses it.
+**Admin → Products → Add product** opens a single page:
+
+1. **Product:** name, one or two sentences on what the customer gets, category, cover image.
+2. **Price & commission:** price and commission %. The page shows what affiliates earn per sale.
+3. **Product file:** the PDF/ZIP/video customers receive. It goes to private storage; only paying customers get a download link.
+4. **Sales page:** your own page's address (its domain is approved automatically), or "Create a simple page for me".
+5. Tick **I own this product**, then press **Create product & get payment link**.
+
+You get the product's **payment link** (`/pay/<product>`). Paste it into every Buy Now button on your sales page, optionally add the one-line script shown, and press **Test checkout**. If anything blocks publishing, the page says what and keeps your work; press **Try again**.
+
+The steps below describe the **advanced editor** (Add product → *Advanced editor*, or Edit on any product), which adds affiliate swipe copy, third-party licenses, thank-you pages and Stripe price IDs.
+
+### Advanced editor
+
+**Before you start (advanced editor only):** if the product's sales page or thank-you page is on another website, approve that domain first in **Admin → Settings → Approved domains**, for example `smartcreditmethod.com`. Approve `www.smartcreditmethod.com` as well if the site uses it.
 
 In **Admin → Products → Add Product**:
 

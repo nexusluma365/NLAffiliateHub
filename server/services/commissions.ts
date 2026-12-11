@@ -14,7 +14,7 @@ import { nowOf } from '../deps';
 import type { CheckoutRecord, Order } from '../repo/types';
 import { notifyAffiliate, raiseAlert, resolveAlerts } from './notify';
 
-const cta = { label: 'View my commissions', path: '/dashboard/commissions' };
+const cta = { label: 'View my sales & earnings', path: '/dashboard/earnings' };
 
 export interface SaleAttribution {
   affiliateId: string;
