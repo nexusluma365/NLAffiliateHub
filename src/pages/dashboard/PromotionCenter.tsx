@@ -127,7 +127,7 @@ export default function PromotionCenter() {
       content: (
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="card space-y-3 p-5 text-sm">
-            <p className="whitespace-pre-line leading-relaxed text-white/85">{product.full_description}</p>
+            <p className="whitespace-pre-line leading-relaxed text-white/85">{product.full_description || product.short_description}</p>
             {product.target_audience && <p><span className="font-semibold text-white">Target audience: </span><span className="text-mist">{product.target_audience}</span></p>}
           </div>
           <div className="space-y-5">
