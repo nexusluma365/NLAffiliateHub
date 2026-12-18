@@ -191,16 +191,18 @@ describe('verified thank-you page delivery', () => {
     expect(to.startsWith(`${APP}/checkout/success?session_id=${ctx.session.id}&access=`)).toBe(true);
   });
 
-  it('publish checks reject unapproved sales or thank-you domains', async () => {
+  it('publish approves https sales and thank-you domains automatically, and rejects http pages', async () => {
     const ctx = await externalProduct();
     ctx.repo.approvedDomains.length = 0;
-    const { checks } = await validateForPublish(ctx.deps, ctx.product.id);
-    expect(checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
-    expect(checks.find((c) => c.key === 'thank_you_page')!.ok).toBe(false);
-    ctx.repo.approvedDomains.push('smartcreditmethod.com');
-    const again = await validateForPublish(ctx.deps, ctx.product.id);
-    expect(again.checks.find((c) => c.key === 'tracking')!.ok).toBe(true);
-    expect(again.checks.find((c) => c.key === 'thank_you_page')!.ok).toBe(true);
+    const { checks, fixes } = await validateForPublish(ctx.deps, ctx.product.id);
+    expect(checks.find((c) => c.key === 'tracking')!.ok).toBe(true);
+    expect(checks.find((c) => c.key === 'thank_you_page')!.ok).toBe(true);
+    expect(fixes.approveDomains).toEqual(['smartcreditmethod.com']);
+    const p = ctx.repo.products.get(ctx.product.id)!;
+    const saved = p.thank_you_page_url;
+    p.thank_you_page_url = saved!.replace('https://', 'http://');
+    expect((await validateForPublish(ctx.deps, ctx.product.id)).checks.find((c) => c.key === 'thank_you_page')!.ok).toBe(false);
+    p.thank_you_page_url = saved;
   });
 });
 

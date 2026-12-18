@@ -353,6 +353,10 @@ export interface Repo {
   getSettings(): Promise<ProgramSettings>;
   /** Admin-approved hosts for external sales and thank-you pages. */
   listApprovedDomains(): Promise<string[]>;
+  /** Approve a sales/thank-you page host (no-op if already approved). */
+  approveDomain(domain: string, note: string): Promise<void>;
+  /** Record the product as owned by Nexus Luma (verified; no third-party document needed). */
+  markLicenseOwned(productId: string): Promise<void>;
 
   // identity
   getProfileByAuthUser(authUserId: string): Promise<Profile | null>;

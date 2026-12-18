@@ -396,7 +396,7 @@ export default function ProductEditor() {
 
         {step === 4 && (
           <>
-            {txt('sales_page_url', 'Sales Page URL', { hint: 'Where affiliate links send visitors, e.g. https://smartcreditmethod.com. Leave empty to use the hosted page /offer/<slug>. External domains must be approved in Admin → Settings → Approved domains.', disabled: live })}
+            {txt('sales_page_url', 'Sales Page URL', { hint: 'Where affiliate links send visitors, e.g. https://smartcreditmethod.com. Must start with https://. Leave empty to use the hosted page /offer/<slug>. Its domain is approved automatically when you publish.', disabled: live })}
             {txt('thank_you_page_url', 'Thank-You Page URL (optional)', { hint: 'Where buyers go after Stripe confirms payment, e.g. https://smartcreditmethod.com/thank-you. Add the Download box snippet there. Leave empty to use the hosted thank-you and download page.' })}
             {form.slug && <SalesPageIntegration productId={id} slug={form.slug} salesPageUrl={form.sales_page_url} thankYouUrl={form.thank_you_page_url} published={live} />}
             {txt('checkout_configuration_id', 'Stripe Price ID (optional)', { hint: 'Leave blank to charge the price from step 2. If set, it must match exactly or publishing is blocked.', disabled: live })}
@@ -441,7 +441,7 @@ export default function ProductEditor() {
         {step === 6 && (
           <>
             <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
-              <p className="text-sm text-white/85">Did Nexus Luma create this product? Owned products need no third-party license document.</p>
+              <p className="text-sm text-white/85">Optional. If you skip this step, the product is recorded as owned by Nexus Luma when you publish.</p>
               <button type="button" className="btn-secondary btn-sm" disabled={!id} onClick={() => void markOwned()}>Mark as owned by Nexus Luma</button>
             </div>
             <div className="grid gap-5 md:grid-cols-2">

@@ -175,6 +175,12 @@ export class MemoryRepo implements Repo {
   async listApprovedDomains() {
     return [...this.approvedDomains];
   }
+  async approveDomain(domain: string) {
+    if (!this.approvedDomains.includes(domain)) this.approvedDomains.push(domain);
+  }
+  async markLicenseOwned(productId: string) {
+    this.licenses.set(productId, { product_id: productId, supplier_name: 'Nexus Luma LLC', license_type: 'owned', permitted_uses: 'Owned by Nexus Luma', license_document_key: null, verification_status: 'verified' });
+  }
 
   // ---------------------------------------------------------------- identity
   async getProfileByAuthUser(authUserId: string) {
