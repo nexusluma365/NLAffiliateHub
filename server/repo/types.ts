@@ -10,6 +10,7 @@ export interface Product {
   name: string;
   slug: string;
   short_description: string;
+  format?: string;
   transformation_description: string;
   full_description: string;
   category_id: string | null;
