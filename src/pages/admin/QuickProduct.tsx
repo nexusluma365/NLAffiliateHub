@@ -1,3 +1,4 @@
+import { DEFAULT_FORMAT, PRODUCT_FORMATS } from '../../../shared/formats';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { estimateCommissionCents, parseMoneyToCents, parsePercentToBps } from '../../../shared/money';
@@ -46,6 +47,7 @@ export default function QuickProduct() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [format, setFormat] = useState<string>(DEFAULT_FORMAT);
   const [price, setPrice] = useState('');
   const [commission, setCommission] = useState('50');
   const [cover, setCover] = useState<File | null>(null);
@@ -136,7 +138,7 @@ export default function QuickProduct() {
       let s = slug;
       const text = description.trim();
       const parsed = productInputSchema.safeParse({
-        name: name.trim(), slug: s ?? (slugify(name) || 'product'), category_id: categoryId,
+        name: name.trim(), slug: s ?? (slugify(name) || 'product'), category_id: categoryId, format,
         short_description: text.slice(0, 300), transformation_description: text.slice(0, 500), full_description: text,
         image_url: null, price_cents: priceCents, currency: 'usd', commission_type: 'percentage', commission_value: commissionBps,
         commission_display: '', featured: false, sales_page_url: pageMode === 'own' ? salesPageUrl.trim() : '', thank_you_page_url: '',
@@ -282,6 +284,13 @@ export default function QuickProduct() {
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
+            <div className="mt-4">
+              <Field label="Format" htmlFor="qp-format" hint="Sets the badge and mockup style on the marketplace card.">
+                <select id="qp-format" className="input" value={format} onChange={(e) => setFormat(e.target.value)}>
+                  {PRODUCT_FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </select>
+              </Field>
+            </div>
             
           </div>
           <div>

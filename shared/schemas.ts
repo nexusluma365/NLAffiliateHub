@@ -1,3 +1,4 @@
+import { DEFAULT_FORMAT, FORMAT_IDS } from './formats';
 import { z } from 'zod';
 
 export const PROMO_CHANNELS = [
@@ -61,6 +62,7 @@ export const productInputSchema = z
     name: z.string().trim().min(2).max(160),
     slug: slugSchema,
     category_id: z.string().uuid().nullable(),
+    format: z.enum(FORMAT_IDS).default(DEFAULT_FORMAT),
     short_description: z.string().trim().max(300),
     transformation_description: z.string().trim().max(500),
     full_description: z.string().trim().max(20_000),

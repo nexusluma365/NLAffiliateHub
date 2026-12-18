@@ -26,6 +26,7 @@ export interface MarketplaceCard {
   name: string;
   category_id: string | null;
   image_url: string | null;
+  format: string;
   transformation_description: string;
   short_description: string;
   price_cents: number;
@@ -48,6 +49,7 @@ export function toCard(p: Product): MarketplaceCard {
     name: p.name,
     category_id: p.category_id,
     image_url: p.image_url,
+    format: p.format ?? 'guide',
     transformation_description: p.transformation_description,
     short_description: p.short_description,
     price_cents: p.price_cents,

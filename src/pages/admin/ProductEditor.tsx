@@ -1,3 +1,4 @@
+import { PRODUCT_FORMATS } from '../../../shared/formats';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { estimateCommissionCents, parseMoneyToCents, parsePercentToBps } from '../../../shared/money';
@@ -24,7 +25,7 @@ const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 
 const EMPTY = {
-  name: '', slug: '', category_id: '', short_description: '', transformation_description: '', full_description: '', image_url: '',
+  name: '', slug: '', category_id: '', format: 'guide', short_description: '', transformation_description: '', full_description: '', image_url: '',
   price: '', currency: 'usd', commission_type: 'percentage' as 'percentage' | 'fixed', commission: '', commission_display: '', featured: false,
   sales_page_url: '', thank_you_page_url: '', checkout_configuration_id: '', marketing_headline: '', cta_text: '', target_audience: '', benefits: '',
   promo_description: '', promo_image_url: '', affiliate_instructions: '', approved_claims: '', social_captions: '',
@@ -34,7 +35,7 @@ type Form = typeof EMPTY;
 
 function fromRow(p: ProductRow): Form {
   return {
-    name: p.name, slug: p.slug, category_id: p.category_id ?? '', short_description: p.short_description, transformation_description: p.transformation_description,
+    name: p.name, slug: p.slug, category_id: p.category_id ?? '', format: p.format ?? 'guide', short_description: p.short_description, transformation_description: p.transformation_description,
     full_description: p.full_description, image_url: p.image_url ?? '', price: (p.price_cents / 100).toFixed(2), currency: p.currency, commission_type: p.commission_type,
     commission: p.commission_type === 'percentage' ? String(p.commission_value / 100) : (p.commission_value / 100).toFixed(2),
     commission_display: p.commission_display, featured: p.featured, sales_page_url: p.sales_page_url ?? '', thank_you_page_url: p.thank_you_page_url ?? '', checkout_configuration_id: p.checkout_configuration_id ?? '',
@@ -96,7 +97,7 @@ export default function ProductEditor() {
     const commission = form.commission_type === 'percentage' ? parsePercentToBps(form.commission) : parseMoneyToCents(form.commission);
     const nn = (s: string) => (s.trim() ? s.trim() : null);
     return productInputSchema.safeParse({
-      name: form.name, slug: form.slug, category_id: form.category_id || null, short_description: form.short_description,
+      name: form.name, slug: form.slug, category_id: form.category_id || null, format: form.format, short_description: form.short_description,
       transformation_description: form.transformation_description, full_description: form.full_description, image_url: form.image_url,
       price_cents: price ?? -1, currency: form.currency, commission_type: form.commission_type, commission_value: commission ?? -1,
       commission_display: form.commission_display, featured: form.featured, sales_page_url: form.sales_page_url, thank_you_page_url: form.thank_you_page_url, checkout_configuration_id: form.checkout_configuration_id,
@@ -346,6 +347,11 @@ export default function ProductEditor() {
                 <select id="category_id" className="input" value={form.category_id} onChange={(e) => set('category_id', e.target.value)}>
                   <option value="">Choose…</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Format" htmlFor="format" hint="Sets the badge and mockup style on the marketplace card.">
+                <select id="format" className="input" value={form.format} onChange={(e) => set('format', e.target.value)}>
+                  {PRODUCT_FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </select>
               </Field>
               <label className="flex min-h-[44px] items-center gap-2 self-end text-sm"><input type="checkbox" className="h-4 w-4 accent-accent" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} /> Featured offer (shown on the homepage)</label>
