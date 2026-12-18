@@ -90,7 +90,8 @@ describe('7. publication validation', () => {
     const { deps, repo, product } = await readyProduct();
     repo.licenses.delete(product.id);
     const { checks } = await validateForPublish(deps, product.id);
-    expect(checks.find((c) => c.key === 'license')).toMatchObject({ ok: true });
+    expect(checks.find((c) => c.key === 'license')).toBeUndefined();
+    expect(checks.every((c) => c.ok)).toBe(true);
     const res = await publishProduct(deps, 'admin-user', product.id);
     expect(res.published).toBe(true);
     expect(repo.licenses.get(product.id)).toMatchObject({ license_type: 'owned', verification_status: 'verified' });
@@ -100,11 +101,14 @@ describe('7. publication validation', () => {
   it('approves an https sales page domain on publish, but rejects http pages', async () => {
     const { deps, repo, product } = await readyProduct();
     repo.products.get(product.id)!.sales_page_url = 'http://mysite.example/p';
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    const bad = (await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!;
+    expect(bad.ok).toBe(false);
+    expect(bad.message).toContain('https://');
     repo.products.get(product.id)!.sales_page_url = 'https://mysite.example/p';
-    const tracking = (await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!;
-    expect(tracking.ok).toBe(true);
-    expect(tracking.message).toContain('mysite.example will be approved automatically');
+    const v = await validateForPublish(deps, product.id);
+    expect(v.ok).toBe(true);
+    expect(v.checks.find((c) => c.key === 'tracking')).toBeUndefined();
+    expect(v.fixes.approveDomains).toEqual(['mysite.example']);
     expect(repo.approvedDomains).not.toContain('mysite.example');
     expect((await publishProduct(deps, 'admin-user', product.id)).published).toBe(true);
     expect(repo.approvedDomains).toContain('mysite.example');
@@ -127,21 +131,21 @@ describe('7. publication validation', () => {
     const { deps, repo, product } = await readyProduct();
     repo.products.get(product.id)!.commission_type = 'fixed';
     repo.products.get(product.id)!.commission_value = 4900;
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!.ok).toBe(false);
     repo.products.get(product.id)!.commission_value = 0;
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!.ok).toBe(false);
     Object.assign(repo.products.get(product.id)!, { commission_type: 'percentage', commission_value: 5000, sales_page_url: 'http://other.example/p' });
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!.ok).toBe(false);
     repo.products.get(product.id)!.sales_page_url = null; // default hosted /offer page
-    const tracking = (await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!;
-    expect(tracking).toMatchObject({ ok: true });
-    expect(tracking.message).toContain('/offer/');
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')).toMatchObject({ ok: true });
   });
 
   it('products owned by Nexus Luma need no third-party license document', async () => {
     const { deps, repo, product } = await readyProduct();
     repo.licenses.set(product.id, { product_id: product.id, supplier_name: 'Nexus Luma LLC', license_type: 'owned', permitted_uses: '', license_document_key: null, verification_status: 'verified' });
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'license')).toMatchObject({ ok: true, message: 'Owned by Nexus Luma.' });
+    const v = await validateForPublish(deps, product.id);
+    expect(v.ok).toBe(true);
+    expect(v.fixes.markOwned).toBe(false);
   });
 
   it('blocks publication when the configured Stripe price disagrees with the product price', async () => {

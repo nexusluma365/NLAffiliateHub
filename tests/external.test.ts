@@ -195,8 +195,8 @@ describe('verified thank-you page delivery', () => {
     const ctx = await externalProduct();
     ctx.repo.approvedDomains.length = 0;
     const { checks, fixes } = await validateForPublish(ctx.deps, ctx.product.id);
-    expect(checks.find((c) => c.key === 'tracking')!.ok).toBe(true);
-    expect(checks.find((c) => c.key === 'thank_you_page')!.ok).toBe(true);
+    expect(checks.filter((c) => !c.ok && c.key !== 'deliverables')).toEqual([]);
+    expect(checks.find((c) => c.key === 'tracking')).toBeUndefined();
     expect(fixes.approveDomains).toEqual(['smartcreditmethod.com']);
     const p = ctx.repo.products.get(ctx.product.id)!;
     const saved = p.thank_you_page_url;

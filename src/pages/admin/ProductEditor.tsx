@@ -281,7 +281,7 @@ export default function ProductEditor() {
   };
   const errCount = (n: number) => STEP_FIELDS[n].filter((f) => errors[f]).length;
   const deliverables = assets.filter((a) => a.asset_type === 'deliverable');
-  const STEPS = ['Product Details', 'Pricing & Commission', 'Images & Files', 'Sales Page & Checkout', 'Affiliate Resources', 'Licensing & Verification', 'Review & Publish'];
+  const STEPS = ['Product Details', 'Pricing & Commission', 'Images & Files', 'Sales Page & Checkout', 'Affiliate Resources', 'Licensing (optional)', 'Review & Publish'];
   const go = (n: number) => { setStep(n); scrollToTop({ smooth: true }); };
 
   return (
@@ -477,7 +477,6 @@ export default function ProductEditor() {
                 ['Pay URL (Buy Now button)', form.slug ? payUrl(form.slug) : '—'],
                 ['Affiliate link', `${window.location.origin}/go/${form.slug || '…'}?ref=NL-AF-…`],
                 ['Product files', `${deliverables.length} uploaded`],
-                ['License', `${license.verification_status}${license.license_document_key ? ' · document on file' : ' · no document'}`],
               ].map(([k, v]) => <div key={k} className="bg-night/90 p-3"><dt className="text-xs uppercase tracking-wider text-mist">{k}</dt><dd className="mt-1 break-words text-white">{v}</dd></div>)}
             </dl>
             {checks && (

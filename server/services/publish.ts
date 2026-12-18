@@ -45,44 +45,38 @@ export async function validateForPublish(deps: Deps, productId: string): Promise
     return { ok: true, pending: host };
   };
 
-  // 1. Required information
-  const missing = REQUIRED.filter((k) => product[k] === null || product[k] === undefined || String(product[k]).trim() === '');
-  const commissionOk = product.commission_value > 0;
-  checks.push({
-    key: 'required_fields',
-    ok: missing.length === 0 && product.price_cents > 0 && commissionOk,
-    message:
-      missing.length || !commissionOk
-        ? `Missing: ${[...missing, ...(commissionOk ? [] : ['commission_value'])].join(', ')}`
-        : 'All required product information is present.',
-  });
-
-  checks.push({ key: 'not_sample', ok: !product.is_sample, message: product.is_sample ? 'Sample listings cannot be published as real products.' : 'Not a sample listing.' });
-
-  // 2. License: a verified third-party license, or owned by Nexus Luma (set automatically on publish).
+  // Ownership and the sales page's domain are set up automatically on publish (no admin steps).
   const license = await deps.repo.getLicense(product.id);
   const owned = license?.license_type === OWNED_LICENSE_TYPE && license.verification_status === 'verified';
   const thirdParty = !owned && Boolean(license && license.verification_status === 'verified' && license.license_document_key && license.supplier_name && license.license_type);
   if (!owned && !thirdParty) fixes.markOwned = true;
+
+  // Problems that would break the pay link or affiliate links are reported as product details.
+  const problems: string[] = [];
+  const page = product.sales_page_url ? pageDomain(product.sales_page_url) : { ok: true as const };
+  if (!page.ok) problems.push('the sales page address must start with https:// (or leave it empty to use the hosted sales page)');
+  else {
+    const tracking = await checkTracking(deps, product, fixes.approveDomains);
+    if (!tracking.ok) problems.push(tracking.message.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase()));
+  }
+
+  // 1. Required information
+  const missing = REQUIRED.filter((k) => product[k] === null || product[k] === undefined || String(product[k]).trim() === '');
+  const commissionOk = product.commission_value > 0;
+  if (!commissionOk) missing.push('commission_value');
+  const detailsOk = missing.length === 0 && product.price_cents > 0 && problems.length === 0;
   checks.push({
-    key: 'license',
-    ok: true,
-    message: owned ? 'Owned by Nexus Luma.' : thirdParty ? 'Commercial license verified with document on file.'
-      : 'Will be recorded as owned by Nexus Luma when you publish.',
+    key: 'required_fields',
+    ok: detailsOk,
+    message: detailsOk
+      ? 'All required product information is present.'
+      : [missing.length ? `Missing: ${missing.join(', ')}.` : '', ...problems.map((x) => `Fix: ${x}.`)].filter(Boolean).join(' '),
   });
 
-  // 3. Checkout configuration
-  checks.push(await checkCheckout(deps, product));
+  checks.push({ key: 'not_sample', ok: !product.is_sample, message: product.is_sample ? 'Sample listings cannot be published as real products.' : 'Not a sample listing.' });
 
-  // 4. Affiliate tracking configuration
-  const page = product.sales_page_url ? pageDomain(product.sales_page_url) : { ok: true as const };
-  if (!page.ok) {
-    checks.push({ key: 'tracking', ok: false, message: 'The sales page address must start with https://. Or leave it empty to use the hosted sales page.' });
-  } else {
-    // Check as if the page's domain were already approved; publishing approves it.
-    checks.push(await checkTracking(deps, product, fixes.approveDomains));
-    if ('pending' in page && page.pending) checks[checks.length - 1].message += ` ${page.pending} will be approved automatically when you publish.`;
-  }
+  // 2. Checkout configuration
+  checks.push(await checkCheckout(deps, product));
 
   // 4b. Thank-you page (optional): must be an https URL on an approved domain
   if (product.thank_you_page_url) {
