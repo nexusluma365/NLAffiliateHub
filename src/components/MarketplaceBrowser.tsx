@@ -94,12 +94,6 @@ export function ProductCard({ p, category, isAffiliate, variant = 'marketplace' 
             <Icon name="bookmark" className={`h-4 w-4 ${saved ? '[&_path]:fill-current' : ''}`} />
           </button>
         </div>
-        {(p.featured || p.is_sample) && (
-          <span className="pointer-events-none absolute bottom-3 left-3 z-10 flex gap-1.5">
-            {p.featured && <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-white shadow">Featured</span>}
-            {p.is_sample && <span className="rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-900 shadow-sm backdrop-blur">Sample listing</span>}
-          </span>
-        )}
       </div>
       <div className="mt-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
