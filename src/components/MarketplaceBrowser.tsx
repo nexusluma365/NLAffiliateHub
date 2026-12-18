@@ -97,7 +97,7 @@ export function ProductCard({ p, category, isAffiliate, variant = 'marketplace' 
         {(p.featured || p.is_sample) && (
           <span className="pointer-events-none absolute bottom-3 left-3 z-10 flex gap-1.5">
             {p.featured && <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-white shadow">Featured</span>}
-            {p.is_sample && <span className="rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-900 shadow">Sample listing</span>}
+            {p.is_sample && <span className="rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-900 shadow-sm backdrop-blur">Sample listing</span>}
           </span>
         )}
       </div>
@@ -198,7 +198,6 @@ export function MarketplaceBrowser({ showFilters = true }: { showFilters?: boole
   // Until a real product is published, show placeholder listings (unfiltered view only).
   const showSamples = Boolean(items && items.length === 0 && !activeCount && !error);
   const shown = showSamples ? SAMPLE_LISTINGS : items;
-  const hasSamples = shown?.some((i) => i.is_sample);
 
   return (
     <div>
@@ -278,7 +277,6 @@ export function MarketplaceBrowser({ showFilters = true }: { showFilters?: boole
         {items && (showSamples ? <span>Example listings: products coming soon</span> : <span>{total} product{total === 1 ? '' : 's'} available</span>)}
         <span className="text-xs">* Estimated gross commission per qualifying sale, before refunds.</span>
       </div>
-      {hasSamples && <div className="mb-6"><Alert kind="warning">Listings marked “Sample listing” are placeholders shown until verified products are uploaded. They cannot be purchased or promoted.</Alert></div>}
       {error && <Alert kind="error">{error}</Alert>}
       {!items && !error && (
         <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading products">
