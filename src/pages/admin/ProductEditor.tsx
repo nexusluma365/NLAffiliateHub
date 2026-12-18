@@ -1,3 +1,4 @@
+import { PRODUCT_FORMATS } from '../../../shared/formats';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { estimateCommissionCents, parseMoneyToCents, parsePercentToBps } from '../../../shared/money';
@@ -10,15 +11,21 @@ import { formatBytes, formatMoney } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AssetRow, Category, ProductRow } from '../../lib/types';
 import { scrollToTop } from '../../lib/smoothScroll';
-import { PayUrlBar, SalesPageIntegration, payUrl } from '../../components/admin/SalesPageIntegration';
+import { SalesPageIntegration, payUrl } from '../../components/admin/SalesPageIntegration';
+import { normaliseDomain } from '../../../shared/urls';
+import { CopyButton } from '../../components/ui';
 
 interface Check { key: string; ok: boolean; message: string }
+const CHECK_LABELS: Record<string, string> = {
+  required_fields: 'Product details', not_sample: 'Real product', license: 'Ownership', checkout: 'Checkout',
+  tracking: 'Sales page & affiliate tracking', thank_you_page: 'Thank-you page', deliverables: 'Product file',
+};
 
 const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 
 const EMPTY = {
-  name: '', slug: '', category_id: '', short_description: '', transformation_description: '', full_description: '', image_url: '',
+  name: '', slug: '', category_id: '', format: 'guide', short_description: '', transformation_description: '', full_description: '', image_url: '',
   price: '', currency: 'usd', commission_type: 'percentage' as 'percentage' | 'fixed', commission: '', commission_display: '', featured: false,
   sales_page_url: '', thank_you_page_url: '', checkout_configuration_id: '', marketing_headline: '', cta_text: '', target_audience: '', benefits: '',
   promo_description: '', promo_image_url: '', affiliate_instructions: '', approved_claims: '', social_captions: '',
@@ -28,7 +35,7 @@ type Form = typeof EMPTY;
 
 function fromRow(p: ProductRow): Form {
   return {
-    name: p.name, slug: p.slug, category_id: p.category_id ?? '', short_description: p.short_description, transformation_description: p.transformation_description,
+    name: p.name, slug: p.slug, category_id: p.category_id ?? '', format: p.format ?? 'guide', short_description: p.short_description, transformation_description: p.transformation_description,
     full_description: p.full_description, image_url: p.image_url ?? '', price: (p.price_cents / 100).toFixed(2), currency: p.currency, commission_type: p.commission_type,
     commission: p.commission_type === 'percentage' ? String(p.commission_value / 100) : (p.commission_value / 100).toFixed(2),
     commission_display: p.commission_display, featured: p.featured, sales_page_url: p.sales_page_url ?? '', thank_you_page_url: p.thank_you_page_url ?? '', checkout_configuration_id: p.checkout_configuration_id ?? '',
@@ -90,7 +97,7 @@ export default function ProductEditor() {
     const commission = form.commission_type === 'percentage' ? parsePercentToBps(form.commission) : parseMoneyToCents(form.commission);
     const nn = (s: string) => (s.trim() ? s.trim() : null);
     return productInputSchema.safeParse({
-      name: form.name, slug: form.slug, category_id: form.category_id || null, short_description: form.short_description,
+      name: form.name, slug: form.slug, category_id: form.category_id || null, format: form.format, short_description: form.short_description,
       transformation_description: form.transformation_description, full_description: form.full_description, image_url: form.image_url,
       price_cents: price ?? -1, currency: form.currency, commission_type: form.commission_type, commission_value: commission ?? -1,
       commission_display: form.commission_display, featured: form.featured, sales_page_url: form.sales_page_url, thank_you_page_url: form.thank_you_page_url, checkout_configuration_id: form.checkout_configuration_id,
@@ -126,6 +133,15 @@ export default function ProductEditor() {
     if (res.error) {
       setMsg({ kind: 'error', text: res.error.code === '23505' ? 'That slug is already in use.' : res.error.message });
       return null;
+    }
+    // Your own sales page: approve its domain so affiliate links and checkout can use it.
+    const host = parsed.data.sales_page_url ? normaliseDomain(parsed.data.sales_page_url) : null;
+    if (host && host !== window.location.hostname) {
+      const dom = await supabase.from('approved_domains').upsert({ domain: host, note: `Sales page for ${parsed.data.name}` }, { onConflict: 'domain', ignoreDuplicates: true });
+      if (dom.error) {
+        setMsg({ kind: 'error', text: `Saved, but ${host} could not be approved as a sales page domain: ${dom.error.message}` });
+        return res.data.id as string;
+      }
     }
     if (nextStatus) set('status', nextStatus);
     setMsg({ kind: 'success', text: 'Saved.' });
@@ -208,7 +224,7 @@ export default function ProductEditor() {
   };
 
   const removeProduct = async () => {
-    if (!id || !confirm('Remove this product? It leaves the marketplace and its Pay URL stops selling. Never-sold products are deleted; products with sales history are archived so records stay intact.')) return;
+    if (!id || !confirm('Remove this product? It leaves the marketplace and its payment link stops selling. Never-sold products are deleted; products with sales history are archived so records stay intact.')) return;
     setBusy(true);
     try {
       const r = await api<{ outcome: 'deleted' | 'archived' }>('/api/admin/products/remove', { body: { productId: id } });
@@ -237,7 +253,9 @@ export default function ProductEditor() {
       if (r.published) {
         setStep(7);
         set('status', 'published');
-        setMsg({ kind: 'success', text: 'Published. The product now appears in the marketplace and is available to affiliates.' });
+        setMsg({ kind: 'success', text: form.sales_page_url.trim()
+          ? 'Published. Make sure the payment link is on your sales page’s Buy Now button.'
+          : 'Published. Your simple sales page is live and affiliates can promote this product.' });
       } else if (publish) setMsg({ kind: 'warning', text: 'Not published — resolve the failed checks below.' });
     } catch (e) {
       setMsg({ kind: 'error', text: (e as Error).message });
@@ -315,7 +333,6 @@ export default function ProductEditor() {
 
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {live && <Alert kind="info">This product is live. Price, commission, checkout configuration, slug and sales page are locked — Unpublish to change them.</Alert>}
-      {!isNew && form.slug && <PayUrlBar slug={form.slug} published={live} />}
 
       <div className="card space-y-5 p-5 sm:p-7">
         <h2 className="h2">Step {step} — {STEPS[step - 1]}</h2>
@@ -326,18 +343,28 @@ export default function ProductEditor() {
               <Field label="Product name" htmlFor="name" error={errors.name}>
                 <input id="name" className="input" value={form.name} onChange={(e) => { set('name', e.target.value); if (isNew) set('slug', slugify(e.target.value)); }} />
               </Field>
-              {txt('slug', 'URL slug', { disabled: live, hint: 'Used in /marketplace/<slug>. Lowercase letters, numbers and dashes.' })}
               <Field label="Category" htmlFor="category_id" error={errors.category_id}>
                 <select id="category_id" className="input" value={form.category_id} onChange={(e) => set('category_id', e.target.value)}>
                   <option value="">Choose…</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </Field>
+              <Field label="Format" htmlFor="format" hint="Sets the badge and mockup style on the marketplace card.">
+                <select id="format" className="input" value={form.format} onChange={(e) => set('format', e.target.value)}>
+                  {PRODUCT_FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </select>
+              </Field>
               <label className="flex min-h-[44px] items-center gap-2 self-end text-sm"><input type="checkbox" className="h-4 w-4 accent-accent" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} /> Featured offer (shown on the homepage)</label>
             </div>
-            {txt('short_description', 'Short description', { rows: 2 })}
-            {txt('transformation_description', 'Transformation statement', { rows: 2, hint: 'The before → after outcome, shown on marketplace cards.' })}
-            {txt('full_description', 'Full description', { rows: 7 })}
+            {txt('short_description', 'Description', { rows: 3, hint: 'What the customer gets, in one or two sentences.' })}
+            <details className="rounded-xl border border-line p-4" open={Boolean(errors.slug || errors.transformation_description || errors.full_description)}>
+              <summary className="cursor-pointer text-sm font-semibold text-white">More options (optional)</summary>
+              <div className="mt-4 space-y-5">
+                {txt('slug', 'Link name', { disabled: live, hint: 'Used in the payment link /pay/<link-name>. Lowercase letters, numbers and dashes.' })}
+                {txt('transformation_description', 'Transformation statement', { rows: 2, hint: 'The before → after outcome. If empty, the description is used.' })}
+                {txt('full_description', 'Long description', { rows: 7, hint: 'Shown on the hosted sales page. If empty, the description is used.' })}
+              </div>
+            </details>
           </>
         )}
 
@@ -394,20 +421,42 @@ export default function ProductEditor() {
           </>
         )}
 
-        {step === 4 && (
-          <>
-            {txt('sales_page_url', 'Sales Page URL', { hint: 'Where affiliate links send visitors, e.g. https://smartcreditmethod.com. Leave empty to use the hosted page /offer/<slug>. External domains must be approved in Admin → Settings → Approved domains.', disabled: live })}
-            {txt('thank_you_page_url', 'Thank-You Page URL (optional)', { hint: 'Where buyers go after Stripe confirms payment, e.g. https://smartcreditmethod.com/thank-you. Add the Download box snippet there. Leave empty to use the hosted thank-you and download page.' })}
-            {form.slug && <SalesPageIntegration productId={id} slug={form.slug} salesPageUrl={form.sales_page_url} thankYouUrl={form.thank_you_page_url} published={live} />}
-            {txt('checkout_configuration_id', 'Stripe Price ID (optional)', { hint: 'Leave blank to charge the price from step 2. If set, it must match exactly or publishing is blocked.', disabled: live })}
-            <div className="grid gap-5 md:grid-cols-2">
-              {txt('marketing_headline', 'Marketing headline')}
-              {txt('cta_text', 'Call-to-action text', { hint: 'Buy button label on the hosted sales page' })}
-            </div>
-            {txt('target_audience', 'Target audience', { rows: 2 })}
-            {txt('benefits', 'Product benefits (one per line)', { rows: 4 })}
-          </>
-        )}
+        {step === 4 && (() => {
+          const own = form.sales_page_url.trim();
+          const link = form.slug ? payUrl(form.slug) : '';
+          return (
+            <>
+              {txt('sales_page_url', 'Sales page URL', { hint: 'Your sales page, for example https://smartcreditmethod.com. Leave empty and we create a simple page for you.', disabled: live })}
+              {link && (
+                <div className="rounded-2xl border border-glow/30 bg-accent/10 p-5">
+                  <p className="label mb-2">Payment link</p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input readOnly className="input flex-1 font-mono text-sm text-sky" value={link} aria-label="Payment link" onFocus={(e) => e.currentTarget.select()} />
+                    <CopyButton text={link} label="Copy payment link" copiedLabel="Copied" className="btn-primary" toastText="Payment link copied" />
+                  </div>
+                  <p className="mt-3 flex items-start gap-2 text-sm font-medium text-white">
+                    <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                    {own ? 'Make sure to add this payment link to your sales page’s Buy Now button.' : 'Your simple sales page uses this payment link automatically.'}
+                  </p>
+                </div>
+              )}
+              <details className="rounded-xl border border-line p-4">
+                <summary className="cursor-pointer text-sm font-semibold text-white">More options (optional)</summary>
+                <div className="mt-4 space-y-5">
+                  {txt('thank_you_page_url', 'Your own thank-you page', { hint: 'Leave empty: after paying, buyers see a page with the product image, name and a Download button.' })}
+                  {txt('checkout_configuration_id', 'Stripe Price ID', { hint: 'Leave blank to charge the price from step 2. If set, it must match exactly.', disabled: live })}
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {txt('marketing_headline', 'Headline for the simple sales page')}
+                    {txt('cta_text', 'Buy button text', { hint: 'Simple sales page only' })}
+                  </div>
+                  {txt('target_audience', 'Who it is for', { rows: 2 })}
+                  {txt('benefits', 'Benefits (one per line)', { rows: 4 })}
+                  {form.slug && <SalesPageIntegration productId={id} slug={form.slug} salesPageUrl={form.sales_page_url} thankYouUrl={form.thank_you_page_url} published={live} />}
+                </div>
+              </details>
+            </>
+          );
+        })()}
 
         {step === 5 && (
           <>
@@ -474,7 +523,7 @@ export default function ProductEditor() {
                 ['Commission', `${form.commission || '—'}${form.commission_type === 'percentage' ? '%' : ' $'} · est. ${est != null ? formatMoney(est) : '—'} per sale`],
                 ['Sales page', form.sales_page_url || `${window.location.origin}/offer/${form.slug || '…'}`],
                 ['Thank-you page', form.thank_you_page_url || `${window.location.origin}/checkout/success (hosted)`],
-                ['Pay URL (Buy Now button)', form.slug ? payUrl(form.slug) : '—'],
+                ['Payment link (Buy Now button)', form.slug ? payUrl(form.slug) : '—'],
                 ['Affiliate link', `${window.location.origin}/go/${form.slug || '…'}?ref=NL-AF-…`],
                 ['Product files', `${deliverables.length} uploaded`],
                 ['License', `${license.verification_status}${license.license_document_key ? ' · document on file' : ' · no document'}`],
@@ -482,7 +531,14 @@ export default function ProductEditor() {
             </dl>
             {checks && (
               <ul className="space-y-2 text-sm" aria-live="polite">
-                {checks.map((c) => <li key={c.key} className={`flex gap-3 rounded-xl border p-3 ${c.ok ? 'border-emerald-400/20 bg-emerald-400/5' : 'border-red-400/25 bg-red-500/5'}`}><Icon name={c.ok ? 'check' : 'x'} className={`mt-0.5 h-4 w-4 shrink-0 ${c.ok ? 'text-emerald-300' : 'text-red-300'}`} /><span><strong className="capitalize">{c.key.replace(/_/g, ' ')}:</strong> <span className="text-mist">{c.message}</span></span></li>)}
+                {checks.map((c) => (
+                  <li key={c.key} className={`flex flex-wrap items-start gap-3 rounded-xl border p-3 ${c.ok ? 'border-emerald-400/20 bg-emerald-400/5' : 'border-red-400/25 bg-red-500/5'}`}>
+                    <Icon name={c.ok ? 'check' : 'x'} className={`mt-0.5 h-4 w-4 shrink-0 ${c.ok ? 'text-emerald-300' : 'text-red-300'}`} />
+                    <span className="min-w-0 flex-1"><strong>{CHECK_LABELS[c.key] ?? c.key}:</strong> <span className="text-mist">{c.message}</span></span>
+                    {!c.ok && c.key === 'license' && <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => void markOwned().then(() => runChecks(false))}>I own this product</button>}
+                    {!c.ok && (c.key === 'required_fields' || c.key === 'deliverables') && <button type="button" className="btn-secondary btn-sm" onClick={() => go(c.key === 'deliverables' ? 3 : 1)}>Fix</button>}
+                  </li>
+                ))}
               </ul>
             )}
             <div className="flex flex-wrap gap-2">

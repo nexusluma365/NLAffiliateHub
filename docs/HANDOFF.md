@@ -43,6 +43,8 @@ Copy `.env.example`. Every variable is explained there. Where each value comes f
      4. `20261209100000_initial_categories.sql`
      5. `20261209110000_order_stripe_customer_correlation.sql`
      6. `20261210000000_first_party_affiliate_ledger.sql`: the affiliate tracking, ledger and payouts migration
+     7. `20261211000000_external_sales_pages.sql`: external sales pages and approved domains
+     8. `20261212000000_account_settings_hardening.sql`: syncs verified email changes to profiles and locks terms-acceptance dates
 
    If an earlier version of this project is already deployed, apply only the files you have not applied yet. Migration 6 is additive: existing affiliates get an `NL-AF-…` ID, and existing data is kept.
 3. **Auth → Providers → Email:** turn on **Confirm email**.
@@ -126,7 +128,7 @@ Affiliates whose bank account is in another country than `STRIPE_CONNECT_COUNTRY
    - When asked who pays Stripe fees and who is liable for losses, choose **the platform**.
 2. Open **Connect → Settings**, then go through these sections:
    - **Branding:** platform name *Nexus Luma*, icon, brand colour, and support email `support@nexusluma.com`. These appear on the hosted onboarding.
-   - **Onboarding options → Countries:** enable the countries in the affiliate country picker (see `src/pages/dashboard/Payouts.tsx`), or at least the ones you expect.
+   - **Onboarding options → Countries:** enable the countries in the affiliate country picker (see `src/pages/dashboard/PayoutSections.tsx`), or at least the ones you expect.
    - **Cross-border payouts:** enable them if affiliates outside the US will use Stripe. US platforms only; this uses the recipient agreement.
    - **Express dashboard:** leave it on, so affiliates can manage their bank details.
    - **Payout schedule** for connected accounts: daily automatic is fine.
@@ -136,7 +138,7 @@ Affiliates whose bank account is in another country than `STRIPE_CONNECT_COUNTRY
    - Events: `account.updated`, `account.application.deauthorized`, `payout.paid`, `payout.failed`
    - Put its signing secret in `STRIPE_CONNECT_WEBHOOK_SECRET`.
 4. Set `STRIPE_CONNECT_ENABLED=true` in Netlify and redeploy.
-5. Check it works. Create a test affiliate, then open **Dashboard → Payouts → Set up Stripe payouts**. Complete the hosted onboarding with Stripe's test data:
+5. Check it works. Create a test affiliate, then open **Account Settings → Payout account → Set up Stripe payouts**. Complete the hosted onboarding with Stripe's test data:
    - SSN `000-00-0000`
    - phone code `000-000`
    - routing number `110000000`, account number `000123456789`
@@ -304,7 +306,7 @@ Run this on the deployed site. Use three browser profiles (admin, affiliate, cus
     - Connect: the payout shows **paid** with a `tr_…` transfer.
     - Manual: click **Mark paid** and enter a reference.
 
-    The affiliate sees the payout in Dashboard → Payouts. Set the holding period back to 30 days.
+    The affiliate sees the payout in Sales & Earnings → Payout history. Set the holding period back to 30 days.
 
 **G. Security spot checks**
 22. While logged in as the affiliate, open `/admin`. Expected: *access denied*.

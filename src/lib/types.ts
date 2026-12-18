@@ -7,6 +7,7 @@ export interface ProductRow {
   short_description: string;
   transformation_description: string;
   full_description: string;
+  format?: string;
   category_id: string | null;
   price_cents: number;
   currency: string;
@@ -43,6 +44,7 @@ export interface MarketplaceCard {
   name: string;
   category_id: string | null;
   image_url: string | null;
+  format?: string;
   transformation_description: string;
   short_description: string;
   price_cents: number;

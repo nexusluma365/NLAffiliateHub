@@ -145,7 +145,7 @@ async function notifyPaid(deps: Deps, affiliateId: string, payout: Payout, how: 
   await notifyAffiliate(deps, affiliateId, {
     kind: 'payout_sent', title: `Payout sent: ${money}`, body: how,
     dedupeKey: `payout:${payout.id}:paid`,
-    email: { subject: `Your ${money} payout has been sent`, paragraphs: [`We sent your affiliate payout of ${money}.`, how], cta: { label: 'View payout history', path: '/dashboard/payouts' } },
+    email: { subject: `Your ${money} payout has been sent`, paragraphs: [`We sent your affiliate payout of ${money}.`, how], cta: { label: 'View payout history', path: '/dashboard/earnings' } },
   }).catch((err) => deps.logger.warn('payout notice failed', { err }));
 }
 
@@ -211,7 +211,7 @@ export async function startConnectOnboarding(deps: Deps, user: AuthUser, country
   }
   await deps.repo.updateAffiliate(affiliate.id, { stripe_connect_account_id: accountId, payout_method: 'stripe_connect' });
   const base = baseUrl(deps);
-  return deps.stripe.createAccountLink(accountId, `${base}/dashboard/payouts?connect=refresh`, `${base}/dashboard/payouts?connect=return`);
+  return deps.stripe.createAccountLink(accountId, `${base}/dashboard/settings?connect=refresh`, `${base}/dashboard/settings?connect=return`);
 }
 
 /** Re-reads the Connect account from Stripe (after onboarding returns, or on demand). */

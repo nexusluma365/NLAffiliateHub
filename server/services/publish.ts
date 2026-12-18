@@ -14,12 +14,11 @@ export interface Check {
   message: string;
 }
 
+// The transformation statement and long description are optional: pages fall back to the short description.
 const REQUIRED: (keyof Product)[] = [
   'name',
   'slug',
   'short_description',
-  'transformation_description',
-  'full_description',
   'category_id',
   'image_url',
 ];

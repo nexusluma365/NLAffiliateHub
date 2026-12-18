@@ -23,7 +23,7 @@ export default function AdminProducts() {
 
   const [notice, setNotice] = useState<string | null>(null);
   const remove = async (p: ProductRow) => {
-    if (!confirm(`Remove “${p.name}”?\n\nIt leaves the marketplace and its Pay URL stops selling. If it has never sold it is deleted; if it has sales or affiliate history it is archived so your records stay intact.`)) return;
+    if (!confirm(`Remove “${p.name}”?\n\nIt leaves the marketplace and its payment link stops selling. If it has never sold it is deleted; if it has sales or affiliate history it is archived so your records stay intact.`)) return;
     setError(null);
     setNotice(null);
     try {
@@ -38,7 +38,7 @@ export default function AdminProducts() {
   const list = rows?.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase())) ?? null;
   return (
     <div>
-      <PageHeader title="Products" description="Upload, edit, publish or remove products. Each product has a permanent Pay URL for its sales page."><Link className="btn-primary" to="/admin/products/new">Add product</Link></PageHeader>
+      <PageHeader title="Products" description="Upload, edit, publish or remove products. Each product has a permanent payment link for its sales page."><Link className="btn-primary" to="/admin/products/new">Add product</Link></PageHeader>
       {error && <Alert kind="error">{error}</Alert>}
       {notice && <div className="mb-4"><Alert kind="success">{notice}</Alert></div>}
       <div className="mb-4 flex flex-wrap gap-3">
@@ -50,7 +50,7 @@ export default function AdminProducts() {
       {!list ? <Spinner /> : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Name</th><th>Status</th><th>Price</th><th>Commission</th><th>Pay URL</th><th>Updated</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Status</th><th>Price</th><th>Commission</th><th>Payment link</th><th>Updated</th><th /></tr></thead>
             <tbody className="divide-y divide-line">
               {list.map((p) => (
                 <tr key={p.id}>
@@ -58,7 +58,7 @@ export default function AdminProducts() {
                   <td><StatusBadge status={p.status} /></td>
                   <td>{formatMoney(p.price_cents, p.currency)}</td>
                   <td>{formatCommission(p.commission_type, p.commission_value, p.currency)}</td>
-                  <td><CopyButton text={`${window.location.origin}/pay/${p.slug}`} label="Copy Pay URL" copiedLabel="Copied" className="btn-ghost btn-sm" toastText="Pay URL copied" /></td>
+                  <td><CopyButton text={`${window.location.origin}/pay/${p.slug}`} label="Copy payment link" copiedLabel="Copied" className="btn-ghost btn-sm" toastText="Payment link copied" /></td>
                   <td>{formatDate(p.updated_at)}</td>
                   <td className="whitespace-nowrap">{p.status !== 'archived' && <button className="text-sm text-red-300 underline" onClick={() => void remove(p)}>Remove</button>}</td>
                 </tr>

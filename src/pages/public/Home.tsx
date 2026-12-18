@@ -100,7 +100,7 @@ export default function Home() {
             ))}
           </ol>
           <div className="mt-14 text-center">
-            <Link to={affiliate ? '/dashboard/marketplace' : '/affiliate/signup'} className="btn-primary">{affiliate ? 'Choose your products' : 'Create your account'}</Link>
+            <Link to={affiliate ? '/dashboard/my-products#choose' : '/affiliate/signup'} className="btn-primary">{affiliate ? 'Choose your products' : 'Create your account'}</Link>
           </div>
         </div>
       </section>
@@ -122,7 +122,7 @@ export default function Home() {
               </div>
             )}
             {featured && featured.length > 0 && (
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
                 {featured.map((p, i) => (
                   <Reveal key={p.id} delay={i * 70}>
                     <FeaturedCard p={p} category={categories.find((c) => c.id === p.category_id)?.name} isAffiliate={Boolean(affiliate)} />
@@ -193,7 +193,7 @@ export default function Home() {
             </h2>
             <p className="mx-auto mt-6 max-w-2xl text-base text-mist md:text-lg">Explore the marketplace, choose the offers that fit your audience, and start building your affiliate strategy with Nexus Luma.</p>
             <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link to={affiliate ? '/dashboard/marketplace' : '/affiliate/signup'} className="btn-primary px-8 py-3.5 text-base">Join the Marketplace</Link>
+              <Link to={affiliate ? '/dashboard/my-products#choose' : '/affiliate/signup'} className="btn-primary px-8 py-3.5 text-base">Join the Marketplace</Link>
               <Link to="/marketplace" className="btn-secondary px-8 py-3.5 text-base">Browse Products</Link>
             </div>
           </Reveal>

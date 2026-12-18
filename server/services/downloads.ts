@@ -61,6 +61,7 @@ export async function describeDownloads(deps: Deps, raw: unknown, authUserId: st
   const files = (await deps.repo.listAssets(order.product_id, 'deliverable')).map((a) => ({ id: a.id, fileName: a.file_name, size: a.file_size }));
   return {
     productName: product?.name ?? 'Your purchase',
+    productImageUrl: product?.image_url ?? null,
     files,
     downloadsUsed: entitlement.download_count,
     maxDownloads: entitlement.max_downloads,

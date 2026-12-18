@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { orderReference } from '../../../shared/commissionStatus';
 import { PageHeader, Pagination, Spinner, StatusBadge } from '../../components/ui';
 import { formatDate, formatMoney } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
@@ -72,7 +73,7 @@ export default function AdminOrders() {
                 const ent = one(r.download_entitlements);
                 return (
                   <tr key={r.id}>
-                    <td className="whitespace-nowrap">{formatDate(r.created_at)}<div className="font-mono text-[10px] text-mist">{r.id.slice(0, 8)}</div></td>
+                    <td className="whitespace-nowrap">{formatDate(r.created_at)}<div className="font-mono text-[10px] text-mist" title={r.id}>{orderReference(r.id)}</div></td>
                     <td>{r.products?.name}</td>
                     <td>{r.customers?.email ?? '—'}</td>
                     <td>{formatMoney(r.amount_cents, r.currency)}{r.refunded_amount_cents > 0 && <div className="text-xs text-red-300">−{formatMoney(r.refunded_amount_cents, r.currency)} refunded</div>}</td>

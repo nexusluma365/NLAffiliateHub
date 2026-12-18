@@ -9,25 +9,25 @@ interface Check { key: string; ok: boolean; message: string }
 
 export const payUrl = (slug: string) => `${window.location.origin}/pay/${slug}`;
 
-/** Compact Pay URL bar shown at the top of the product editor for every saved product. */
+/** Compact payment link bar shown at the top of the product editor for every saved product. */
 export function PayUrlBar({ slug, published }: { slug: string; published: boolean }) {
   const url = payUrl(slug);
   return (
     <div className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-mist">Pay URL — paste into your sales page's Buy Now button</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-mist">Payment link — paste into your sales page's Buy Now button</p>
         <p className="mt-1 truncate font-mono text-sm text-sky" title={url}>{url}</p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {published ? <Badge tone="green">Accepting payments</Badge> : <Badge tone="amber">Active once published</Badge>}
-        <CopyButton text={url} label="Copy Pay URL" copiedLabel="Pay URL copied" className="btn-primary btn-sm" toastText="Pay URL copied — paste it into your Buy Now button" />
+        <CopyButton text={url} label="Copy payment link" copiedLabel="Payment link copied" className="btn-primary btn-sm" toastText="Payment link copied — paste it into your Buy Now button" />
       </div>
     </div>
   );
 }
 
 /**
- * Per-product "Sales Page Integration": the Pay URL, the attribution snippet, the thank-you download box,
+ * Per-product "Sales Page Integration": the payment link, the attribution snippet, the thank-you download box,
  * and live Payment Integration Status from the server's publish checks. No custom code needed.
  */
 export function SalesPageIntegration({ productId, slug, salesPageUrl, thankYouUrl, published }: { productId?: string; slug: string; salesPageUrl: string; thankYouUrl: string; published: boolean }) {
@@ -95,12 +95,12 @@ export function SalesPageIntegration({ productId, slug, salesPageUrl, thankYouUr
         {published ? <Badge tone="green">Checkout live</Badge> : <Badge tone="amber">Publish to accept payments</Badge>}
       </div>
 
-      {/* Pay URL */}
+      {/* payment link */}
       <div className="rounded-2xl border border-glow/25 bg-gradient-to-br from-accent/15 via-white/[0.03] to-transparent p-4">
-        <p className="label mb-1">Generated Pay URL</p>
+        <p className="label mb-1">Your payment link</p>
         <div className="flex flex-col gap-2 lg:flex-row">
-          <input readOnly className="input flex-1 font-mono text-[13px] text-sky" value={url} aria-label="Pay URL" onFocus={(e) => e.currentTarget.select()} />
-          <CopyButton text={url} label="Copy Pay URL" copiedLabel="Copied" className="btn-primary" toastText="Pay URL copied — paste it into your Buy Now button" />
+          <input readOnly className="input flex-1 font-mono text-[13px] text-sky" value={url} aria-label="Payment link" onFocus={(e) => e.currentTarget.select()} />
+          <CopyButton text={url} label="Copy payment link" copiedLabel="Copied" className="btn-primary" toastText="Payment link copied — paste it into your Buy Now button" />
           {published
             ? <a className="btn-secondary" href={url} target="_blank" rel="noopener noreferrer"><Icon name="cart" className="h-4 w-4" />Test Checkout<span className="sr-only"> (opens Stripe in a new tab)</span></a>
             : <button className="btn-secondary" disabled title="Publish the product first">Test Checkout</button>}
@@ -137,7 +137,7 @@ export function SalesPageIntegration({ productId, slug, salesPageUrl, thankYouUr
                   <span><strong className="text-white">{LABELS[c.key] ?? c.key}:</strong> <span className="text-mist">{c.message}</span></span>
                 </li>
               ))}
-              <li className="flex gap-2"><Icon name={published ? 'check' : 'x'} className={`mt-0.5 h-4 w-4 shrink-0 ${published ? 'text-emerald-300' : 'text-amber-300'}`} /><span><strong className="text-white">Published:</strong> <span className="text-mist">{published ? 'Yes — the Pay URL accepts payments.' : allOk ? 'Ready — publish in step 7 to start accepting payments.' : 'Fix the items above, then publish.'}</span></span></li>
+              <li className="flex gap-2"><Icon name={published ? 'check' : 'x'} className={`mt-0.5 h-4 w-4 shrink-0 ${published ? 'text-emerald-300' : 'text-amber-300'}`} /><span><strong className="text-white">Published:</strong> <span className="text-mist">{published ? 'Yes — the payment link accepts payments.' : allOk ? 'Ready — publish in step 7 to start accepting payments.' : 'Fix the items above, then publish.'}</span></span></li>
             </ul>
           )}
       </div>
@@ -146,14 +146,14 @@ export function SalesPageIntegration({ productId, slug, salesPageUrl, thankYouUr
       <div className="space-y-2">
         <p className="label mb-0">How to connect your sales page</p>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-mist">
-          <li>Paste the <strong className="text-white">Pay URL</strong> as the link of your Buy Now button(s).</li>
-          <li>Add this script once to your sales site (header or footer). It carries the affiliate's signed click code to the Pay URL, so affiliates are credited even across domains.</li>
+          <li>Paste the <strong className="text-white">Payment link</strong> as the link of your Buy Now button(s).</li>
+          <li>Add this script once to your sales site (header or footer). It carries the affiliate's signed click code to the payment link, so affiliates are credited even across domains.</li>
         </ol>
         <div className="flex items-center justify-between gap-2"><span className="text-xs text-mist">Script (once per page)</span><CopyButton text={headSnippet} label="Copy script" /></div>
         <pre className="overflow-x-auto rounded-xl border border-line bg-night/60 p-3 text-xs text-white/85">{headSnippet}</pre>
         <div className="flex items-center justify-between gap-2"><span className="text-xs text-mist">Example button</span><CopyButton text={buttonSnippet} label="Copy button" /></div>
         <pre className="overflow-x-auto rounded-xl border border-line bg-night/60 p-3 text-xs text-white/85">{buttonSnippet}</pre>
-        <p className="text-xs text-mist">Without the script, the Pay URL still works and most browsers still credit the affiliate via a first-party cookie — the script makes attribution reliable on browsers that block it.</p>
+        <p className="text-xs text-mist">Without the script, the payment link still works and most browsers still credit the affiliate via a first-party cookie — the script makes attribution reliable on browsers that block it.</p>
       </div>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2"><span className="label mb-0">Download box (thank-you page)</span><CopyButton text={thanksSnippet} label="Copy code" /></div>

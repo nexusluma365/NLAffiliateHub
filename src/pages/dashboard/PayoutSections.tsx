@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Alert, EmptyState, Field, PageHeader, Skeleton, Stat, StatusBadge } from '../../components/ui';
+import { Alert, EmptyState, Field, Skeleton, StatusBadge } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDate, formatMoney } from '../../lib/format';
-import { useProgramSettings, usePayouts, useStats } from './hooks';
+import { useProgramSettings, usePayouts } from './hooks';
 
 // Countries where Stripe can pay affiliates (same-country or cross-border recipient payouts).
 // Anyone elsewhere can use PayPal / manual payout.
@@ -18,17 +18,15 @@ const PAYOUT_COUNTRIES: [string, string][] = [
   ['CO', 'Colombia'], ['CL', 'Chile'], ['PE', 'Peru'], ['AR', 'Argentina'], ['JM', 'Jamaica'], ['TT', 'Trinidad and Tobago'],
 ];
 
-export default function Payouts() {
+/** Payout method setup (Stripe Connect Express or PayPal/manual). Lives in Account Settings. */
+export function PayoutMethodSection() {
   const { affiliate, profile, refresh } = useAuth();
   const settings = useProgramSettings();
-  const payouts = usePayouts();
-  const { stats } = useStats(30);
   const [params, setParams] = useSearchParams();
   const [email, setEmail] = useState(affiliate?.payout_email ?? profile?.email ?? '');
   const [country, setCountry] = useState('US');
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
-  const t = stats?.totals;
 
   // Returning from Stripe onboarding: re-read the account status from Stripe.
   useEffect(() => {
@@ -93,21 +91,11 @@ export default function Payouts() {
 
   const method = affiliate?.payout_method ?? 'none';
   return (
-    <div className="space-y-8">
-      <PageHeader eyebrow="Earnings" title="Payouts"
-        description={`Approved commissions are paid out in batches once your available balance reaches ${formatMoney(settings?.payout_minimum_cents ?? 2500)}. Commissions are approved ${settings?.commission_hold_days ?? 30} days after each sale.`} />
+    <div id="payouts" className="scroll-mt-24 space-y-4">
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-
-      <section aria-label="Balances" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat icon="clock" label="Pending" value={t ? formatMoney(t.pending_cents) : <Skeleton className="h-7 w-20" />} hint="Inside the holding period" />
-        <Stat icon="check" label="Available" value={t ? formatMoney(t.available_cents) : <Skeleton className="h-7 w-20" />} hint={t && t.available_cents < 0 ? 'Negative: a refund after payout will be deducted' : 'Paid in the next payout run'} />
-        <Stat icon="refresh" label="Processing" value={t ? formatMoney(t.scheduled_cents) : <Skeleton className="h-7 w-20" />} hint="In a payout being sent" />
-        <Stat icon="wallet" label="Paid to date" value={t ? formatMoney(t.paid_cents) : <Skeleton className="h-7 w-20" />} />
-      </section>
-
       <section aria-labelledby="method-title" className="card space-y-5 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="method-title" className="h2">Payout method</h2>
+          <div><h2 id="method-title" className="h2">Payout account</h2><p className="mt-1 text-sm text-mist">{`Approved commissions are paid once your available balance reaches ${formatMoney(settings?.payout_minimum_cents ?? 2500)}.`}</p></div>
           <StatusBadge status={method === 'stripe_connect' ? (affiliate?.stripe_payouts_enabled ? 'active' : 'pending') : method} />
         </div>
         <div className="grid gap-5 lg:grid-cols-2">
@@ -145,38 +133,45 @@ export default function Payouts() {
         <p className="text-xs text-mist">Payouts are not instant: Stripe deposits typically arrive in 2–7 business days after a payout is sent; manual payments depend on the provider.</p>
       </section>
 
-      <section aria-labelledby="history-title">
-        <h2 id="history-title" className="h2 mb-3">Payout history</h2>
-        {!payouts ? <Skeleton className="h-32 w-full" /> : payouts.length === 0 ? (
-          <EmptyState icon="wallet" title="No payouts yet">Your first payout is sent after your approved balance reaches the payout minimum.</EmptyState>
-        ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th scope="col">Created</th><th scope="col">Amount</th><th scope="col">Method</th><th scope="col">Status</th><th scope="col">Reference</th><th scope="col">Paid</th></tr></thead>
-              <tbody className="divide-y divide-line">
-                {payouts.map((p) => (
-                  <tr key={p.id}>
-                    <td className="whitespace-nowrap text-mist">{formatDate(p.created_at)}</td>
-                    <td className="font-semibold">{formatMoney(p.amount_cents, p.currency)}</td>
-                    <td>{p.method === 'stripe_connect' ? 'Stripe' : 'Manual'}</td>
-                    <td>
-                      <StatusBadge status={p.status === 'processing' ? 'processing' : p.status} />
-                      <span className="block text-xs text-mist">
-                        {p.status === 'processing' ? 'Transfer initiated'
-                          : p.status === 'paid' && p.method === 'stripe_connect' ? (p.bank_paid_at ? `Deposited to your bank ${formatDate(p.bank_paid_at)}` : 'Transferred to your Stripe account — bank deposit pending')
-                          : p.status === 'paid' ? 'Paid to your payout email'
-                          : p.status === 'failed' ? 'Balance returned; retried automatically' : p.failure_reason ?? ''}
-                      </span>
-                    </td>
-                    <td className="font-mono text-xs">{p.stripe_transfer_id ?? p.external_reference ?? '—'}</td>
-                    <td className="whitespace-nowrap text-mist">{formatDate(p.paid_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
+  );
+}
+
+/** Payout history: transfers sent and, for Stripe, when the bank deposit landed. Lives in Sales & Earnings. */
+export function PayoutHistorySection() {
+  const payouts = usePayouts();
+  return (
+    <section aria-labelledby="history-title">
+      <h2 id="history-title" className="h2 mb-3">Payout history</h2>
+      {!payouts ? <Skeleton className="h-32 w-full" /> : payouts.length === 0 ? (
+        <EmptyState icon="wallet" title="No payouts yet">Your first payout is sent after your approved balance reaches the payout minimum.</EmptyState>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th scope="col">Created</th><th scope="col">Amount</th><th scope="col">Method</th><th scope="col">Status</th><th scope="col">Reference</th><th scope="col">Paid</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {payouts.map((p) => (
+                <tr key={p.id}>
+                  <td className="whitespace-nowrap text-mist">{formatDate(p.created_at)}</td>
+                  <td className="font-semibold">{formatMoney(p.amount_cents, p.currency)}</td>
+                  <td>{p.method === 'stripe_connect' ? 'Stripe' : 'Manual'}</td>
+                  <td>
+                    <StatusBadge status={p.status === 'processing' ? 'processing' : p.status} />
+                    <span className="block text-xs text-mist">
+                      {p.status === 'processing' ? 'Transfer initiated'
+                        : p.status === 'paid' && p.method === 'stripe_connect' ? (p.bank_paid_at ? `Deposited to your bank ${formatDate(p.bank_paid_at)}` : 'Transferred to your Stripe account — bank deposit pending')
+                        : p.status === 'paid' ? 'Paid to your payout email'
+                        : p.status === 'failed' ? 'Balance returned; retried automatically' : p.failure_reason ?? ''}
+                    </span>
+                  </td>
+                  <td className="font-mono text-xs">{p.stripe_transfer_id ?? p.external_reference ?? '—'}</td>
+                  <td className="whitespace-nowrap text-mist">{formatDate(p.paid_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
