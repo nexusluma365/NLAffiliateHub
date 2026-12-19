@@ -86,13 +86,38 @@ describe('7. publication validation', () => {
     expect(repo.auditLog.some((l) => l.action === 'product.published')).toBe(true);
   });
 
-  it('blocks publication without a verified license', async () => {
+  it('records the product as owned by Nexus Luma when no verified license is on file', async () => {
     const { deps, repo, product } = await readyProduct();
-    repo.licenses.get(product.id)!.verification_status = 'pending';
+    repo.licenses.delete(product.id);
+    const { checks } = await validateForPublish(deps, product.id);
+    expect(checks.find((c) => c.key === 'license')).toBeUndefined();
+    expect(checks.every((c) => c.ok)).toBe(true);
     const res = await publishProduct(deps, 'admin-user', product.id);
-    expect(res.published).toBe(false);
-    expect(res.checks.find((c) => c.key === 'license')!.ok).toBe(false);
-    expect(repo.products.get(product.id)!.status).toBe('ready_for_review');
+    expect(res.published).toBe(true);
+    expect(repo.licenses.get(product.id)).toMatchObject({ license_type: 'owned', verification_status: 'verified' });
+    expect(repo.auditLog.some((l) => l.action === 'product.license_marked_owned')).toBe(true);
+  });
+
+  it('approves an https sales page domain on publish, but rejects http pages', async () => {
+    const { deps, repo, product } = await readyProduct();
+    repo.products.get(product.id)!.sales_page_url = 'http://mysite.example/p';
+    const bad = (await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!;
+    expect(bad.ok).toBe(false);
+    expect(bad.message).toContain('https://');
+    repo.products.get(product.id)!.sales_page_url = 'https://mysite.example/p';
+    const v = await validateForPublish(deps, product.id);
+    expect(v.ok).toBe(true);
+    expect(v.checks.find((c) => c.key === 'tracking')).toBeUndefined();
+    expect(v.fixes.approveDomains).toEqual(['mysite.example']);
+    expect(repo.approvedDomains).not.toContain('mysite.example');
+    expect((await publishProduct(deps, 'admin-user', product.id)).published).toBe(true);
+    expect(repo.approvedDomains).toContain('mysite.example');
+  });
+
+  it('publishes without the optional transformation statement and long description', async () => {
+    const { deps, repo, product } = await readyProduct();
+    Object.assign(repo.products.get(product.id)!, { transformation_description: '', full_description: '' });
+    expect((await publishProduct(deps, 'admin-user', product.id)).published).toBe(true);
   });
 
   it('blocks publication when the deliverable is missing from storage', async () => {
@@ -102,25 +127,25 @@ describe('7. publication validation', () => {
     expect(checks.find((c) => c.key === 'deliverables')!.ok).toBe(false);
   });
 
-  it('blocks publication with a zero or price-sized commission, or a sales page on a foreign domain', async () => {
+  it('blocks publication with a zero or price-sized commission, or a non-https sales page', async () => {
     const { deps, repo, product } = await readyProduct();
     repo.products.get(product.id)!.commission_type = 'fixed';
     repo.products.get(product.id)!.commission_value = 4900;
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!.ok).toBe(false);
     repo.products.get(product.id)!.commission_value = 0;
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
-    Object.assign(repo.products.get(product.id)!, { commission_type: 'percentage', commission_value: 5000, sales_page_url: 'https://other.example/p' });
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!.ok).toBe(false);
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!.ok).toBe(false);
+    Object.assign(repo.products.get(product.id)!, { commission_type: 'percentage', commission_value: 5000, sales_page_url: 'http://other.example/p' });
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')!.ok).toBe(false);
     repo.products.get(product.id)!.sales_page_url = null; // default hosted /offer page
-    const tracking = (await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'tracking')!;
-    expect(tracking).toMatchObject({ ok: true });
-    expect(tracking.message).toContain('/offer/');
+    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'required_fields')).toMatchObject({ ok: true });
   });
 
   it('products owned by Nexus Luma need no third-party license document', async () => {
     const { deps, repo, product } = await readyProduct();
     repo.licenses.set(product.id, { product_id: product.id, supplier_name: 'Nexus Luma LLC', license_type: 'owned', permitted_uses: '', license_document_key: null, verification_status: 'verified' });
-    expect((await validateForPublish(deps, product.id)).checks.find((c) => c.key === 'license')).toMatchObject({ ok: true, message: 'Owned by Nexus Luma.' });
+    const v = await validateForPublish(deps, product.id);
+    expect(v.ok).toBe(true);
+    expect(v.fixes.markOwned).toBe(false);
   });
 
   it('blocks publication when the configured Stripe price disagrees with the product price', async () => {

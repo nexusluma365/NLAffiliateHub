@@ -87,7 +87,7 @@ export default function Offer() {
       <header className="mx-auto max-w-4xl text-center">
         <p className="eyebrow">{p.name}</p>
         <h1 className="display mt-4 text-4xl sm:text-5xl lg:text-6xl">{p.marketing_headline || p.name}</h1>
-        <p className="mx-auto mt-5 max-w-2xl text-lg text-white/75">{p.transformation_description}</p>
+        <p className="mx-auto mt-5 max-w-2xl text-lg text-white/75">{p.transformation_description || p.short_description}</p>
       </header>
       <div className="mt-12 grid gap-10 lg:grid-cols-[1.4fr_1fr] lg:items-start">
         <div className="space-y-10">
@@ -98,7 +98,7 @@ export default function Offer() {
               <ul className="mt-5 grid gap-3 sm:grid-cols-2">{p.benefits.map((b) => <li key={b} className="card flex gap-3 p-4 text-sm"><Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-white" />{b}</li>)}</ul>
             </section>
           )}
-          <section aria-labelledby="o-about"><h2 id="o-about" className="text-2xl font-bold tracking-tight">About</h2><p className="mt-4 whitespace-pre-line leading-relaxed text-white/75">{p.full_description}</p></section>
+          <section aria-labelledby="o-about"><h2 id="o-about" className="text-2xl font-bold tracking-tight">About</h2><p className="mt-4 whitespace-pre-line leading-relaxed text-white/75">{p.full_description || p.short_description}</p></section>
           {p.target_audience && <section aria-labelledby="o-who"><h2 id="o-who" className="text-2xl font-bold tracking-tight">Who it's for</h2><p className="mt-4 whitespace-pre-line leading-relaxed text-white/75">{p.target_audience}</p></section>}
         </div>
         <aside className="lg:sticky lg:top-24" aria-label="Purchase">{BuyBox}</aside>

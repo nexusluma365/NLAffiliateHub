@@ -71,7 +71,7 @@ export default function ProductDetail() {
               {p.is_sample && <Badge tone="amber">Sample listing</Badge>}
             </div>
             <h1 className="display mt-4 text-3xl normal-case sm:text-5xl">{p.name}</h1>
-            <p className="mt-4 text-lg leading-relaxed text-white/90">{p.transformation_description}</p>
+            <p className="mt-4 text-lg leading-relaxed text-white/90">{p.transformation_description || p.short_description}</p>
           </header>
           {p.benefits.length > 0 && (
             <section aria-labelledby="pd-benefits">
@@ -83,7 +83,7 @@ export default function ProductDetail() {
           )}
           <section aria-labelledby="pd-about">
             <h2 id="pd-about" className="eyebrow">About the product</h2>
-            <p className="mt-4 whitespace-pre-line leading-relaxed text-mist">{p.full_description}</p>
+            <p className="mt-4 whitespace-pre-line leading-relaxed text-mist">{p.full_description || p.short_description}</p>
           </section>
           {p.target_audience && (
             <section aria-labelledby="pd-aud"><h2 id="pd-aud" className="eyebrow">Who it's for</h2><p className="mt-4 whitespace-pre-line leading-relaxed text-mist">{p.target_audience}</p></section>

@@ -101,10 +101,10 @@ export async function setAffiliateStatus(deps: Deps, actorAuthId: string, affili
   return { status: affiliate.status };
 }
 
-export async function productIsPromotable(deps: Deps, product: Product): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function productIsPromotable(deps: Deps, product: Product, extraHosts: string[] = []): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (product.status !== 'published') return { ok: false, reason: 'This product is not currently available for promotion.' };
   if (product.is_sample) return { ok: false, reason: 'Sample listings cannot be promoted.' };
-  if (product.sales_page_url && !isApprovedUrl(product.sales_page_url, await approvedHosts(deps))) {
+  if (product.sales_page_url && !isApprovedUrl(product.sales_page_url, [...(await approvedHosts(deps)), ...extraHosts])) {
     return { ok: false, reason: 'The sales page must be an https URL on an approved domain (Admin → Settings → Approved domains).' };
   }
   return { ok: true };

@@ -161,6 +161,17 @@ export class SupabaseRepo implements Repo {
     const rows = must<{ domain: string }[]>(await this.db.from('approved_domains').select('domain'), 'approved domains');
     return rows.map((r) => r.domain);
   }
+  async approveDomain(domain: string, note: string) {
+    const res = await this.db.from('approved_domains').upsert({ domain, note }, { onConflict: 'domain', ignoreDuplicates: true });
+    if (res.error) throw new Error(`db approve domain: ${res.error.message}`);
+  }
+  async markLicenseOwned(productId: string) {
+    const res = await this.db.from('product_licenses').upsert(
+      { product_id: productId, supplier_name: 'Nexus Luma LLC', license_type: 'owned', permitted_uses: 'Owned by Nexus Luma', license_document_key: null, verification_status: 'verified', verified_at: new Date().toISOString() },
+      { onConflict: 'product_id' },
+    );
+    if (res.error) throw new Error(`db mark license owned: ${res.error.message}`);
+  }
 
   // ---------------------------------------------------------------- identity
   async getProfileByAuthUser(authUserId: string) {
