@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useSeo } from '../../lib/seo';
 
 const MESSAGES: Record<string, string> = {
-  not_found: 'This product is not available right now.',
+  not_found: 'This product is not available right now. If you are the seller: publish it first (Admin → Products → Review & Publish).',
   sample_product: 'This is a sample listing and cannot be purchased.',
   price_mismatch: 'Checkout for this product is temporarily paused while its price is updated.',
   rate_limited: 'Too many checkout attempts. Please wait a minute and try again.',

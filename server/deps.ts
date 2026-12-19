@@ -17,6 +17,8 @@ export interface AppConfig {
   ipHashSecret: string;
   /** Stripe Tax at checkout. */
   automaticTax: boolean;
+  /** Stripe publishable key; enables the on-site (embedded) checkout page. */
+  stripePublishableKey?: string | null;
   /** Affiliate payouts through Stripe Connect Express. */
   connectEnabled: boolean;
   connectCountry: string;

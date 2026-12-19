@@ -12,6 +12,8 @@ const schema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_'),
   /** Let Stripe Tax calculate and collect sales tax/VAT at checkout (requires Stripe Tax to be set up). */
   STRIPE_AUTOMATIC_TAX: bool('false'),
+  /** Publishable key (pk_...). When set, Pay URLs open the on-site checkout page with Stripe Embedded Checkout. */
+  STRIPE_PUBLISHABLE_KEY: z.string().regex(/^pk_/, 'must start with pk_').optional(),
   /** Pay affiliates through Stripe Connect Express accounts (requires Connect to be enabled in Stripe). */
   STRIPE_CONNECT_ENABLED: bool('false'),
   /** Signing secret of the Connect webhook endpoint (/api/webhooks/stripe-connect); enables bank-payout tracking. */

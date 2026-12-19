@@ -21,7 +21,7 @@ export interface ConnectAccountStatus {
 
 /** Narrow surface of Stripe used by the services (makes them testable with fakes). */
 export interface StripeGateway {
-  createCheckoutSession(params: Stripe.Checkout.SessionCreateParams, idempotencyKey?: string): Promise<{ id: string; url: string | null; expires_at?: number | null }>;
+  createCheckoutSession(params: Stripe.Checkout.SessionCreateParams, idempotencyKey?: string): Promise<{ id: string; url: string | null; expires_at?: number | null; client_secret?: string | null }>;
   retrievePrice(id: string): Promise<{ id: string; unit_amount: number | null; currency: string; active: boolean; type: string; product?: string | null }>;
   constructEvent(rawBody: string, signature: string): Stripe.Event;
   /** Verifies events from the Connect ("connected accounts") webhook endpoint, which has its own secret. */
@@ -52,7 +52,7 @@ export function createStripeGateway(secretKey: string, webhookSecret: string, co
   return {
     async createCheckoutSession(params, idempotencyKey) {
       const s = await stripe.checkout.sessions.create(params, idempotencyKey ? { idempotencyKey } : undefined);
-      return { id: s.id, url: s.url, expires_at: s.expires_at };
+      return { id: s.id, url: s.url, expires_at: s.expires_at, client_secret: s.client_secret };
     },
     async retrievePrice(id) {
       const p = await stripe.prices.retrieve(id);

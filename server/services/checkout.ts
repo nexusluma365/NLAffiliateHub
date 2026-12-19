@@ -11,8 +11,16 @@ import { AppError, ProviderError, badRequest, notFound, tooManyRequests } from '
 import type { Product } from '../repo/types';
 
 export interface CheckoutResult {
-  url: string;
+  /** Stripe-hosted checkout page (hosted mode). */
+  url: string | null;
   sessionId: string;
+  /** For Stripe Embedded Checkout on our own /checkout/<slug> page. */
+  clientSecret?: string | null;
+}
+
+export interface CheckoutOptions {
+  /** Create an Embedded Checkout session (form shown on our own page) instead of a Stripe-hosted page. */
+  embedded?: boolean;
 }
 
 export interface CheckoutContext {
@@ -30,7 +38,8 @@ export interface CheckoutContext {
  * later reads that snapshot, so neither the URL nor the request body can change who is credited or
  * how much they earn.
  */
-export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: CheckoutContext): Promise<CheckoutResult> {
+export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: CheckoutContext, opts: CheckoutOptions = {}): Promise<CheckoutResult> {
+  const embedded = Boolean(opts.embedded);
   if (!(await deps.repo.rateLimit(`checkout:${ctx.clientKey}`, 20, 600))) throw tooManyRequests();
 
   const parsed = checkoutRequestSchema.safeParse(rawInput);
@@ -50,7 +59,7 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
   // Duplicate-submission protection: the same Buy press (requestId) from the same client always maps to one
   // checkout snapshot and one Stripe session (Stripe idempotency key), so a double click never creates two.
   const idempotencyKey = createHash('sha256')
-    .update([ctx.clientKey, product.id, requestId ?? `${Date.now()}:${Math.random()}`, referral?.click_id ?? '', email ?? ''].join('|'))
+    .update([ctx.clientKey, product.id, requestId ?? `${Date.now()}:${Math.random()}`, referral?.click_id ?? '', email ?? '', embedded ? 'embedded' : ''].join('|'))
     .digest('hex');
 
   const { checkout, created } = await deps.repo.createCheckout({
@@ -68,8 +77,12 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
     last_error: null,
     expires_at: null,
   });
-  if (!created && checkout.checkout_url && checkout.stripe_checkout_session_id && checkout.status === 'open') {
-    return { url: checkout.checkout_url, sessionId: checkout.stripe_checkout_session_id };
+  if (!created && checkout.stripe_checkout_session_id && checkout.status === 'open') {
+    if (!embedded && checkout.checkout_url) return { url: checkout.checkout_url, sessionId: checkout.stripe_checkout_session_id };
+    if (embedded) {
+      const existing = await deps.stripe.retrieveCheckoutSession(checkout.stripe_checkout_session_id);
+      if (existing.status === 'open' && existing.client_secret) return { url: null, sessionId: existing.id, clientSecret: existing.client_secret };
+    }
   }
 
   const lineItem = await resolveLineItem(deps, product);
@@ -81,8 +94,9 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
     ...(email ? { customer_email: email } : {}),
     client_reference_id: checkout.id,
     // Stripe returns here; the server verifies the session before sending the buyer to the thank-you page.
-    success_url: `${base}/api/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: await cancelUrl(deps, product),
+    ...(embedded
+      ? { ui_mode: 'embedded' as const, return_url: `${base}/api/checkout/complete?session_id={CHECKOUT_SESSION_ID}` }
+      : { success_url: `${base}/api/checkout/complete?session_id={CHECKOUT_SESSION_ID}`, cancel_url: await cancelUrl(deps, product) }),
     metadata: {
       checkout_id: checkout.id,
       product_id: product.id,
@@ -98,7 +112,7 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
     ...(deps.config.automaticTax ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' as const } : {}),
   };
 
-  let session: { id: string; url: string | null; expires_at?: number | null };
+  let session: { id: string; url: string | null; expires_at?: number | null; client_secret?: string | null };
   try {
     session = await deps.stripe.createCheckoutSession(params, `checkout:${checkout.id}`);
   } catch (err) {
@@ -108,7 +122,7 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
     deps.logger.error('stripe checkout session failed', { productId: product.id, err });
     throw new ProviderError('stripe', null, (err as Error).message, true);
   }
-  if (!session.url) throw new AppError(502, 'checkout_unavailable', 'Checkout is temporarily unavailable.');
+  if (embedded ? !session.client_secret : !session.url) throw new AppError(502, 'checkout_unavailable', 'Checkout is temporarily unavailable.');
   await deps.repo.updateCheckout(checkout.id, {
     stripe_checkout_session_id: session.id,
     checkout_url: session.url,
@@ -117,7 +131,7 @@ export async function createCheckoutSession(deps: Deps, rawInput: unknown, ctx: 
     expires_at: session.expires_at ? new Date(session.expires_at * 1000).toISOString() : null,
   });
   deps.logger.info('checkout session created', { productId: product.id, checkoutId: checkout.id, sessionId: session.id, referred: Boolean(checkout.affiliate_id) });
-  return { url: session.url, sessionId: session.id };
+  return { url: session.url, sessionId: session.id, clientSecret: session.client_secret ?? null };
 }
 
 async function resolveLineItem(deps: Deps, product: Product): Promise<Stripe.Checkout.SessionCreateParams.LineItem> {
@@ -179,6 +193,16 @@ export async function buyRedirect(deps: Deps, req: BuyRequest): Promise<string> 
   if (isBot(req.method, req.headers)) return defaultSalesPageUrl(base, req.slug);
   const nlc = url.searchParams.get('nlc') ?? undefined;
   const email = url.searchParams.get('email') ?? undefined;
+  // On-site checkout page (Stripe Embedded Checkout) when a publishable key is configured.
+  if (deps.config.stripePublishableKey) {
+    const product = await deps.repo.getProductBySlug(req.slug);
+    const reason = !product || product.status !== 'published' ? 'not_found' : product.is_sample ? 'sample_product' : null;
+    if (reason) return `${base}/checkout/unavailable?product=${encodeURIComponent(req.slug)}&reason=${reason}`;
+    const page = new URL(`${base}/checkout/${req.slug}`);
+    if (nlc) page.searchParams.set('nlc', nlc);
+    if (email) page.searchParams.set('email', email);
+    return page.toString();
+  }
   // One session per buyer press: repeated clicks within the same 2-minute window reuse the same checkout.
   const bucket = Math.floor(Date.now() / 120_000);
   const requestId = createHash('sha256').update([req.clientKey, req.slug, nlc ?? '', bucket].join('|')).digest('base64url').slice(0, 32);
@@ -188,6 +212,7 @@ export async function buyRedirect(deps: Deps, req: BuyRequest): Promise<string> 
       { slug: req.slug, requestId, ...(nlc && /^[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{10,40}$/.test(nlc) ? { clickId: nlc } : {}), ...(email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? { email } : {}) },
       { clientKey: req.clientKey, cookieHeader: req.headers.get('cookie') },
     );
+    if (!stripeUrl) throw new AppError(502, 'checkout_unavailable', 'Checkout is temporarily unavailable.');
     return stripeUrl;
   } catch (err) {
     deps.logger.warn('buy redirect failed', { slug: req.slug, err });
@@ -199,4 +224,32 @@ export async function buyRedirect(deps: Deps, req: BuyRequest): Promise<string> 
 /** The permanent, reusable Pay URL for a product (shown to admins and pasted into sales-page Buy buttons). */
 export function payUrlFor(appBaseUrl: string, slug: string): string {
   return `${appBaseUrl.replace(/\/$/, '')}/pay/${slug}`;
+}
+
+export interface EmbeddedCheckout {
+  clientSecret: string;
+  publishableKey: string;
+  product: { name: string; slug: string; imageUrl: string | null; priceCents: number; currency: string; description: string; format: string };
+}
+
+/** Embedded Checkout for the on-site checkout page: same server-side price, attribution and snapshot as /pay. */
+export async function embeddedCheckout(deps: Deps, rawInput: unknown, ctx: CheckoutContext): Promise<EmbeddedCheckout> {
+  const publishableKey = deps.config.stripePublishableKey;
+  if (!publishableKey) throw new AppError(503, 'embedded_disabled', 'On-site checkout is not configured.');
+  const result = await createCheckoutSession(deps, rawInput, ctx, { embedded: true });
+  if (!result.clientSecret) throw new AppError(502, 'checkout_unavailable', 'Checkout is temporarily unavailable.');
+  const product = (await deps.repo.getProductBySlug((rawInput as { slug: string }).slug))!;
+  return {
+    clientSecret: result.clientSecret,
+    publishableKey,
+    product: {
+      name: product.name,
+      slug: product.slug,
+      imageUrl: product.image_url,
+      priceCents: product.price_cents,
+      currency: product.currency,
+      description: product.short_description,
+      format: product.format ?? 'guide',
+    },
+  };
 }

@@ -22,10 +22,11 @@ export class FakeStripe implements StripeGateway {
     if (this.failCheckout) throw this.failCheckout;
     // Stripe idempotency: the same key returns the same session.
     const existing = idempotencyKey ? this.sessions.find((s) => s.idempotencyKey === idempotencyKey) : undefined;
-    if (existing) return { id: existing.id, url: `https://checkout.stripe.com/c/pay/${existing.id}`, expires_at: null };
+    const embedded = (p: Stripe.Checkout.SessionCreateParams, id: string) => (p.ui_mode === 'embedded' ? { url: null, client_secret: `${id}_secret_x` } : { url: `https://checkout.stripe.com/c/pay/${id}` });
+    if (existing) return { id: existing.id, ...embedded(existing.params, existing.id), expires_at: null };
     const id = `cs_test_${this.sessions.length + 1}`;
     this.sessions.push({ params, idempotencyKey, id });
-    return { id, url: `https://checkout.stripe.com/c/pay/${id}`, expires_at: Math.floor(Date.now() / 1000) + 86_400 };
+    return { id, ...embedded(params, id), expires_at: Math.floor(Date.now() / 1000) + 86_400 };
   }
   get params() {
     return this.sessions.map((s) => s.params);

@@ -36,6 +36,7 @@ export function runtime(): { env: Env; deps: Deps } {
       adminAlertEmails: adminAlertEmails(env),
       ipHashSecret: trackingHashSecret(env),
       automaticTax: env.STRIPE_AUTOMATIC_TAX === 'true',
+      stripePublishableKey: env.STRIPE_PUBLISHABLE_KEY ?? null,
       connectEnabled: env.STRIPE_CONNECT_ENABLED === 'true',
       connectCountry: env.STRIPE_CONNECT_COUNTRY,
     },
