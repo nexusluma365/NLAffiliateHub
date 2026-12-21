@@ -64,6 +64,7 @@ export default function ProductEditor() {
     if (!id) return;
     const { data } = await supabase.from('product_assets').select('*').eq('product_id', id).order('created_at');
     setAssets((data as AssetRow[]) ?? []);
+    setChecks(null); // files changed: earlier check results no longer apply
   };
 
   useEffect(() => {
